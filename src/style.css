@@ -126,3 +126,9 @@ body.touch-device #room { left: auto; right: 10px; top: 222px; bottom: auto; }
 .album button { display: flex; flex-direction: column; align-items: center; padding: 6px; font-size: 14px; }
 .album img { width: 88px; height: 88px; }
 .album img.missing { filter: brightness(0); opacity: 0.35; }
+
+/* --- Sky races --- */
+#race { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: rgba(20, 24, 32, 0.75); color: #fff; border-radius: 10px; padding: 6px 12px; font-weight: 800; font-size: 20px; z-index: 5; }
+#race.hidden { display: none; }
+#race button { border: 0; border-radius: 8px; padding: 6px 10px; font-weight: 700; cursor: pointer; }
+#race-count { position: fixed; top: 32%; width: 100%; text-align: center; font-size: 90px; font-weight: 900; color: #ffd21f; text-shadow: 0 4px 12px rgba(0,0,0,0.7); pointer-events: none; z-index: 5; }

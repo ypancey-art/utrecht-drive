@@ -213,5 +213,10 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - Bridge railings are gone (visuals and colliders)
 - 65 -> 130 free ramps, added by `scripts/add-ramps.ts` without moving the old ones (`place-ramps.ts` re-rolls everything: don't run it). Each new one is test-driven with compact, sport and both bikes
 
+## Sky tracks (2026-12-22)
+- 3 race tracks high above the city (`src/game/skyTracks.ts`: geometry, unlock numbers, medal times; `src/ui/skyRace.ts`: start spots, countdown, finish). Open at 6 eggs + 3 animals, 14 + 6, 24 + 10; track meshes/physics only built once open
+- Everyone races with the same top speed (30 m/s) and compact-like pull, so every car and bike finishes. Fall off: back to the last checkpoint
+- `tests/sky.test.ts` drives all 3 with compact, hypercar, scooter and motorbike without falling. Dev: `?sky=1` (2, 3) starts a race at once
+
 ## In progress / next
-- Sky tracks unlocked by eggs + animals (6+3, 14+6, 24+10), then the combined PR for branch `big-update`
+- Queue done; the combined PR for branch `big-update` still has to be opened

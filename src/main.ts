@@ -38,6 +38,7 @@ import { t, getLang, setLang, onLangChange } from './i18n';
 import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
 import { openGarage } from './ui/garage';
 import { openAlbum } from './ui/album';
+import { skyRaces } from './ui/skyRace';
 import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
 import { buildEggs, makeRider } from './art/eggMeshes';
 import { Minimap } from './ui/minimap';
@@ -389,7 +390,7 @@ async function start() {
     }
   };
   // Something just built (or chosen in the builder): the arrow shows the way there.
-  let guide: BuildItem | null = null;
+  let guide: Pick<BuildItem, 'where'> | null = null;
   refreshMarkers();
 
   // --- Flows that open screens (driving pauses while a screen is open) ---
@@ -403,6 +404,16 @@ async function start() {
       busy = false;
     }
   };
+
+  // --- Sky tracks (ui/skyRace.ts) ---
+  const skyRace = skyRaces({
+    scene, world, map, progress, car: () => car, save, flow, colliders: loopColliders,
+    onStart: () => {
+      police.clear(true);
+      guide = null;
+      refreshMarkers();
+    },
+  });
 
   const askMission = (m: (typeof runner.missions)[number]) =>
     flow(async () => {
@@ -531,7 +542,7 @@ async function start() {
   };
 
   const openMenu = () =>
-    flow(async () => {
+    !skyRace.racing && flow(async () => {
       const choice = await dialog(t('menu'), '', [
         { label: t('resume'), value: 'resume', primary: true },
         { label: t('garage'), value: 'garage' },
@@ -551,6 +562,9 @@ async function start() {
         await openAlbum(progress, () => {
           save();
           showRider();
+        }, (i) => {
+          guide = { where: skyRace.spot(i) };
+          refreshMarkers();
         });
       } else if (choice === 'build') {
         const go = await openBuilder(progress, catalogue, (it) => {
@@ -602,7 +616,7 @@ async function start() {
   soundIcons();
 
   const input = new Input($('touch'));
-  input.onReset = () => !isOpen() && spawn();
+  input.onReset = () => !isOpen() && (skyRace.racing ? skyRace.reset() : spawn());
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !isOpen()) openMenu();
   });
@@ -696,7 +710,7 @@ async function start() {
 
     if (!paused) {
       acc += dt;
-      const controls = input.read();
+      const controls = skyRace.controls(input.read());
       throttleNow = controls.throttle;
       // At most 3 physics steps per frame: on a slow frame, drop time instead of piling up work.
       acc = Math.min(acc, world.timestep * 3);
@@ -707,6 +721,7 @@ async function start() {
         traffic.step(world.timestep, car, police.units.map((u) => u.car));
         remotes.step(world.timestep);
         world.step(events);
+        skyRace.step(world.timestep);
         if (!car.sinking) {
           drive(Math.abs(car.speed) * world.timestep);
           const egg = collect(progress, car.body.translation());
@@ -762,7 +777,7 @@ async function start() {
       }
 
       // Upside down with no wheel on anything (not while riding through a loop).
-      flippedTime = car.flipped && !car.grounded ? flippedTime + dt : 0;
+      flippedTime = !skyRace.racing && car.flipped && !car.grounded ? flippedTime + dt : 0;
       if (flippedTime > 2) {
         spawn();
         flippedTime = 0;
@@ -824,13 +839,13 @@ async function start() {
       {
         const q = car.body.rotation();
         const hx = 1 - 2 * (q.y * q.y + q.z * q.z), hz = 2 * (q.x * q.z - q.w * q.y);
-        people.update(dt, cp.x, cp.z, car.sinking ? 0 : car.speed, Math.atan2(hz, hx));
+        people.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed, Math.atan2(hz, hx));
         trees.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed);
         if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), remotes.dots());
       }
 
       // Police: chase, escape or caught.
-      const pr = police.update(dt, car);
+      const pr = skyRace.racing ? null : police.update(dt, car);
       if (pr === 'escaped') {
         const reward = 10 * police.stars;
         progress.coins += reward;
@@ -845,7 +860,7 @@ async function start() {
 
       // Missions.
       const before = runner.active;
-      const res = runner.update(dt, cp.x, cp.z);
+      const res = skyRace.racing ? null : runner.update(dt, cp.x, cp.z);
       if (res === 'checkpoint') {
         sound.coin();
         refreshMarkers();
@@ -861,7 +876,8 @@ async function start() {
         toast(t('failed'));
         refreshMarkers();
       }
-      if (!runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
+      skyRace.frame(busy);
+      if (!skyRace.racing && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
       }
@@ -1010,6 +1026,7 @@ async function start() {
       for (let i = 0; i < 6; i++) people.placeAt(i % 2 ? 'cyclist' : 'walker', c.x + fx * (8 + i * 2) - fz * (i - 2.5) * 1.6, c.z + fz * (8 + i * 2) + fx * (i - 2.5) * 1.6, i * 1.1);
     }
     if (qs.get('wanted')) police.addCrash(STAR_LEVELS[Math.min(2, Number(qs.get('wanted')) - 1)]);
+    if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
       progress.carId = qs.get('garage')!;
