@@ -93,6 +93,7 @@ function syncModel(model: CarModel, car: Car) {
     _wq.setFromEuler(_e.set(0, s.steering, 0));
     w.quaternion.copy(_q).multiply(_wq).multiply(_sq.setFromAxisAngle(Z, s.rotation));
   });
+  model.animate?.(car.speed, car.wheelState(0).steering);
   model.setOpacity(car.sinking ? Math.max(0, Math.min(1, 1 - (car.sinking - 1.6) / 1.4)) : 1);
 }
 
@@ -254,11 +255,11 @@ async function start() {
   // What rides on the roof: the egg that is hatching, or else the chosen animal.
   let rider: THREE.Object3D | null = null, roofY = 1;
   function showRider() {
-    if (rider) model.body.remove(rider);
+    rider?.removeFromParent();
     rider = makeRider(hatching(progress)?.rarity ?? null, progress.rider);
     if (!rider) return;
-    rider.position.set(-0.2, roofY, 0);
-    model.body.add(rider);
+    if (!model.mount) rider.position.set(-0.2, roofY, 0);
+    (model.mount ?? model.body).add(rider);
   }
   const buildPlayer = () => {
     const spec = carById(progress.carId);
@@ -268,7 +269,7 @@ async function start() {
       const p = car.body.translation(), r = car.body.rotation();
       pose = { x: p.x, z: p.z, dx: 1 - 2 * (r.y * r.y + r.z * r.z), dz: 2 * (r.x * r.z - r.w * r.y) };
       car.dispose();
-      if (rider) model.body.remove(rider); // its materials are shared
+      rider?.removeFromParent(); // its materials are shared
       scene.remove(model.body, ...model.wheels);
       disposeCarModel(model);
     }
@@ -322,7 +323,7 @@ async function start() {
 
   // --- Traffic ---
   const lastHit = new Map<number, number>(); // traffic collider -> time of the last accident
-  const traffic = new Traffic(world, new RoadGraph(map, true), CARS.filter((c) => !c.premium), (spec, color) => {
+  const traffic = new Traffic(world, new RoadGraph(map, true), CARS.filter((c) => !c.premium && !c.bike), (spec, color) => {
     const m = buildCarModel(spec, color);
     scene.add(m.body, ...m.wheels);
     const shadows = shadowSwitch([m.body, ...m.wheels]);
@@ -750,7 +751,7 @@ async function start() {
         if (cp.y < 1.2 && water.contains(cp.x, cp.z) && scenery.grid.edgeDistance(cp.x, cp.z) > 0.3) {
           car.startSinking();
           sound.splash();
-          toast(t('splash'), 2);
+          toast(t(car.bike ? 'splashBike' : 'splash'), 2);
         }
       } else if (car.sinking > 3) {
         car.stopSinking();

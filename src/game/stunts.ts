@@ -45,7 +45,7 @@ export class Stunts {
     const c = [0, 1, 2, 3].map((i) => car.vehicle.wheelIsInContact(i)); // FL, FR, RL, RR
     const oneSide = (c[0] && c[2] && !c[1] && !c[3]) || (c[1] && c[3] && !c[0] && !c[2]);
     const roll = Math.asin(Math.min(1, Math.abs(ry)));
-    const moving = Math.abs(car.speed) > 2;
+    const moving = Math.abs(car.speed) > 2 && !car.bike; // bikes: no two-wheel bonuses
     const now = moving && oneSide && roll > 25 * DEG && roll < 60 * DEG ? 'two'
       : moving && c[2] && c[3] && !c[0] && !c[1] && fy > Math.sin(8 * DEG) && fy < Math.sin(50 * DEG) ? 'wheelie' : '';
     const h = this.hold;

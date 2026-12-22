@@ -1,7 +1,8 @@
 import type { CarStats } from './car';
 
 /** Size of a car, measured from its 3D model when it loads (metres). Forward is +x. */
-export interface CarDims { length: number; width: number; height: number; wheelR: number; wheelbase: number; track: number }
+export interface CarDims { length: number; width: number; height: number; wheelR: number; wheelbase: number; track: number; bike?: Bike }
+export type Bike = 'scooter' | 'sport';
 
 export interface CarSpec {
   id: string;
@@ -13,7 +14,8 @@ export interface CarSpec {
   colors: number[]; // paint choices; the first is the model's own colour
   stats: CarStats; // base stats, upgrades add to these
   armour: number; // crash damage multiplier (lower = tougher)
-  dims?: CarDims; // filled in by the art layer after loading
+  bike?: Bike; // two wheels: drawn in code (art/bikeModel.ts), not in traffic
+  dims?: CarDims; // cars: filled in by the art layer after loading
 }
 
 // Models: "Generic passenger car pack" by Comrade1280 (CC BY 4.0). Model = "<node>|<length m>|<flip>".
@@ -77,6 +79,22 @@ export const CARS: CarSpec[] = [
     colors: [0, 0xf2f2f2, 0x35d07f, 0xff7a1a, 0x7a4dff],
     stats: { mass: 1450, engineForce: 8700, brakeForce: 150, maxSpeed: 46, maxSteer: 0.5, grip: 3.9 },
     armour: 1.45,
+  },
+  // Motorbikes. Under the hood still four wheel contacts, set wide and long (much bigger than the
+  // bike you see), so they never fall over or flip backwards off a ramp.
+  {
+    id: 'scooter', name: 'Scooter', model: '', bike: 'scooter', price: 150,
+    colors: [0x35b8c9, 0xf2efe6, 0xd8413a, 0xf2c14e, 0x1e1f22],
+    stats: { mass: 1100, engineForce: 3300, brakeForce: 88, maxSpeed: 29, maxSteer: 0.68, grip: 3.3 },
+    armour: 1.3,
+    dims: { length: 3.2, width: 1.4, height: 1.8, wheelR: 0.33, wheelbase: 2.6, track: 0.65, bike: 'scooter' },
+  },
+  {
+    id: 'motorbike', name: 'Motor', model: '', bike: 'sport', price: 700,
+    colors: [0xd8231f, 0x1d5fd1, 0x35d07f, 0xff7a1a, 0x1b1c1f],
+    stats: { mass: 1100, engineForce: 3960, brakeForce: 121, maxSpeed: 44, maxSteer: 0.55, grip: 3.8 },
+    armour: 1.5,
+    dims: { length: 3.2, width: 1.4, height: 1.75, wheelR: 0.33, wheelbase: 2.6, track: 0.65, bike: 'sport' },
   },
   // Premium editions: same bodies, stronger engines and special paint. They cost more coins and more sums.
   {

@@ -150,6 +150,7 @@ export class RemotePlayers {
       r.spin += (last[7] * dt) / d.wheelR;
       const q = r.model.body.quaternion, pos = r.model.body.position;
       const wx = d.wheelbase / 2, wz = d.track || d.width / 2 - 0.2;
+      r.model.animate?.(last[7], last[8]);
       r.model.wheels.forEach((w, i) => {
         const front = i < 2, side = i % 2 ? 1 : -1;
         w.position.copy(_v.set(front ? wx : -wx, -0.38, side * wz).applyQuaternion(q).add(pos));

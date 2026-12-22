@@ -22,7 +22,7 @@ export interface Progress {
 }
 
 const KEY = 'utrecht-drive-progress';
-const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper'];
+const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper', 'scooter', 'motorbike'];
 const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null });
 
 /** Saved in this browser only (profiles come later). */

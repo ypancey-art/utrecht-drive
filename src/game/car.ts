@@ -21,7 +21,7 @@ export const DEFAULT_STATS: CarStats = {
 
 export interface DriveInput { throttle: number; steer: number; handbrake: boolean }
 
-export interface CarBody { length: number; width: number; wheelR: number; wheelbase: number; track?: number }
+export interface CarBody { length: number; width: number; wheelR: number; wheelbase: number; track?: number; bike?: string }
 const DEFAULT_BODY: CarBody = { length: 4, width: 1.8, wheelR: 0.4, wheelbase: 2.6 };
 const REST_LENGTH = 0.35;
 /** Above this speed (m/s) the steering gets gentler still, so fast cars stay controllable. */
@@ -40,12 +40,14 @@ export class Car {
 
   private wheels: { x: number; z: number; front: boolean }[];
   wheelR: number;
+  bike: boolean;
   collider: RAPIER.Collider;
 
   constructor(world: RAPIER.World, stats: CarStats = DEFAULT_STATS, dims: CarBody = DEFAULT_BODY) {
     this.world = world;
     this.stats = stats;
     this.wheelR = dims.wheelR;
+    this.bike = !!dims.bike;
     const HALF = { x: dims.length / 2, y: 0.4, z: dims.width / 2 };
     const wx = dims.wheelbase / 2, wz = dims.track ?? dims.width / 2 - 0.2;
     // Front-left, front-right, rear-left, rear-right. Forward is +x, right is +z.

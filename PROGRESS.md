@@ -201,3 +201,7 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - 30 eggs at fixed places (`src/game/eggs.ts`: 18 on streets, 8 at playgrounds/parks, 4 rare in the flight of free roof/jump ramps; egg id = list index, only add at the end). One egg at a time hatches on the car roof by driving (1/2/3 km, a flip = +300 m); 12 cosmetic animals (`src/art/eggMeshes.ts`), album in the menu (`src/ui/album.ts`), saved in progress
 - Tests: `tests/eggs.test.ts` (rare eggs are test-driven with every car)
 - Not done: other players don't see your animal; no minimap marks; eggs don't come back once found
+
+## Scooter and motorbike; hypercar fix (2026-12-22)
+- `scooter` (150 coins) and `motorbike` (700): same car physics with four wheel contacts set wide and long (much bigger than the visible bike), drawn in code (`src/art/bikeModel.ts`), leaning is visual only; not in traffic; egg/animal rides behind the rider. Both do all loops, tracks and free ramps, except the scooter on the roof kicker at -640,-176
+- Hypercar was undrivable: front wheels lifted under power (no steering), flipped at speed. Pull per wheel capped (`MAX_PULL` in car.ts), steering eases off above 30 m/s, top speed 52. Guarded by `tests/handling.test.ts`
