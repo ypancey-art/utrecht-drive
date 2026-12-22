@@ -40,6 +40,7 @@ import { openGarage } from './ui/garage';
 import { openAlbum } from './ui/album';
 import { skyRaces } from './ui/skyRace';
 import { streetRaces } from './ui/streetRace';
+import { streetLife } from './ui/streetLife';
 import { activities, type Loan } from './ui/activities';
 import { JOB_KINDS, JOB_ICONS, type JobKind } from './game/jobs';
 import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
@@ -753,6 +754,10 @@ async function start() {
       pointsEl.classList.remove('bump');
     }, big ? 2600 : 1400);
   };
+  const life = streetLife({
+    scene, map, graph, grid: scenery.grid, water, progress, save,
+    reward: (pts) => stunt('stuntSmash', pts),
+  });
   /** Landing after a jump: air time, plus bonuses for cool jumps (far, high, flips, spins, rolls). */
   const eggHud = $('egg-hud');
   const showEggHud = () => {
@@ -770,6 +775,7 @@ async function start() {
     toast(t('hatched', { name: t(`animal_${animal}`) }), 3);
   };
   const landJump = (cp: { x: number; y: number; z: number }, upY: number) => {
+    life.landed(jump.x, jump.z, stunts.air, upY);
     const roof = cp.y > 2.5;
     let pts = Math.min(30, Math.round(stunts.air * 5)) + (roof ? 5 : 0);
     const tricks: string[] = [];
@@ -935,7 +941,13 @@ async function start() {
         const hx = 1 - 2 * (q.y * q.y + q.z * q.z), hz = 2 * (q.x * q.z - q.w * q.y);
         people.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed, Math.atan2(hz, hx));
         trees.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed);
-        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots()]);
+        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()]);
+      }
+
+      // Stunt spots, things to smash, city events (only when nothing else is going on).
+      {
+        const v = car.body.linvel();
+        life.update(dt, { x: cp.x, y: cp.y, z: cp.z, vx: v.x, vz: v.z }, !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing());
       }
 
       // Police: chase, escape or caught.
@@ -1070,7 +1082,7 @@ async function start() {
       refreshMarkers();
     }
     const hud = jobs!.hud();
-    const tg = streetRace!.target() ?? runner.target ?? jobs!.target ?? guide?.where ?? null;
+    const tg = streetRace!.target() ?? runner.target ?? jobs!.target ?? guide?.where ?? life.target();
     missionEl.classList.toggle('hidden', !runner.active && !hud);
     missionTitleEl.classList.toggle('job', !!hud);
     if (hud) {
@@ -1137,6 +1149,7 @@ async function start() {
     const qJob = qs.get('job') as JobKind; // ?job=taxi|ambulance|fire|police
     if (JOB_KINDS.includes(qJob)) jobs!.test(qJob);
     if (qs.get('loot')) jobs!.testLoot(Number(qs.get('loot')) - 1); // ?loot=1..4: a getaway from that spot
+    if (qs.get('event')) window.setTimeout(() => life.test(qs.get('event') as 'dog', car.body.translation().x, car.body.translation().z), 500); // ?event=icecream|ducks|dog|party
     if (qs.get('race')) streetRace!.test(Number(qs.get('race')) - 1); // ?race=1..4
     if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
     if (qs.get('garage')) {
@@ -1159,7 +1172,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life };
 }
 
 start().catch((err) => {

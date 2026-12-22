@@ -1,3 +1,4 @@
+import { SPOTS } from '../game/spots';
 import * as THREE from 'three';
 import { t } from '../i18n';
 import { ANIMALS, EGGS, type AnimalId } from '../game/eggs';
@@ -68,6 +69,7 @@ export function openAlbum(p: Progress, onChange: () => void, onGuide: (track: nu
       h('p', { class: 'muted' }, t('albumHint')),
       grid,
       ...tracks,
+      h('p', {}, t('spotsFound', { a: p.spots.length, b: SPOTS.length })),
       h('div', { class: 'row' }, button(t('close_album'), () => {
         close();
         resolve();
