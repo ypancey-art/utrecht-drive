@@ -32,7 +32,7 @@ export async function buildWorld(map: MapData = loadMapData()) {
   water.setBridges(decks);
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
-  buildMapPhysics(world, map, scenery.trees, decks, dyke);
+  buildMapPhysics(world, map, scenery.trees, dyke);
   addHedgePhysics(world, map.hedges ?? []);
   addRampPhysics(world, (map.ramps ?? []).flatMap(rampHulls));
   addLoopPhysics(world, map.loops ?? []);
@@ -196,4 +196,10 @@ export function driveTrack({ world }: Pick<World, 'world'>, t: Track, carId: str
   if (low >= 0) return `did not get over the top of loop ${low + 1} (${tops[low].toFixed(1)} m)`;
   if (!reached) return 'did not reach the end' + flipAt;
   return flipped ? 'flipped at the end' + flipAt : '';
+}
+
+/** Makes Math.random repeatable (tests only). */
+export function seedRandom(seed: number) {
+  let s = (seed * 7919) % 2147483647 || 1;
+  Math.random = () => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
 }

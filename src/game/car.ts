@@ -21,9 +21,13 @@ export const DEFAULT_STATS: CarStats = {
 
 export interface DriveInput { throttle: number; steer: number; handbrake: boolean }
 
-export interface CarBody { length: number; width: number; wheelR: number; wheelbase: number; track?: number }
+export interface CarBody { length: number; width: number; wheelR: number; wheelbase: number; track?: number; bike?: string }
 const DEFAULT_BODY: CarBody = { length: 4, width: 1.8, wheelR: 0.4, wheelbase: 2.6 };
 const REST_LENGTH = 0.35;
+/** Above this speed (m/s) the steering gets gentler still, so fast cars stay controllable. */
+const CALM_STEER_SPEED = 30;
+/** Most pull per driven wheel, per kg: more than this lifts the front wheels, and then nobody can steer. */
+const MAX_PULL = 6;
 /** Height of the ground below the chassis centre when the car stands still. */
 export const groundOffset = (wheelR: number) => 0.1 + 0.28 + wheelR;
 
@@ -36,12 +40,16 @@ export class Car {
 
   private wheels: { x: number; z: number; front: boolean }[];
   wheelR: number;
+  bike: boolean;
+  /** Set during a sky race: everyone gets the same top speed and pull, so no car flies off the track. */
+  limit: { speed: number; pull: number } | null = null;
   collider: RAPIER.Collider;
 
   constructor(world: RAPIER.World, stats: CarStats = DEFAULT_STATS, dims: CarBody = DEFAULT_BODY) {
     this.world = world;
     this.stats = stats;
     this.wheelR = dims.wheelR;
+    this.bike = !!dims.bike;
     const HALF = { x: dims.length / 2, y: 0.4, z: dims.width / 2 };
     const wx = dims.wheelbase / 2, wz = dims.track ?? dims.width / 2 - 0.2;
     // Front-left, front-right, rear-left, rear-right. Forward is +x, right is +z.
@@ -96,7 +104,8 @@ export class Car {
     const s = this.stats;
     const speed = this.speed;
     // Less steering at high speed so it stays controllable for kids.
-    const steerLimit = s.maxSteer * (1 - Math.min(Math.abs(speed) / (s.maxSpeed * 1.6), 0.6));
+    const fast = Math.abs(speed);
+    const steerLimit = s.maxSteer * (1 - Math.min(fast / (s.maxSpeed * 1.6), 0.6)) * Math.min(1, CALM_STEER_SPEED / fast);
     const target = -input.steer * steerLimit; // positive steer input = turn right
     this.steer += (target - this.steer) * Math.min(1, dt * 8);
 
@@ -104,7 +113,7 @@ export class Car {
     let brake = 0;
     if (input.throttle > 0) {
       if (speed < -0.5) brake = s.brakeForce; // was reversing: brake first
-      else if (speed < s.maxSpeed) engine = s.engineForce * input.throttle;
+      else if (speed < Math.min(s.maxSpeed, this.limit?.speed ?? s.maxSpeed)) engine = s.engineForce * input.throttle;
     } else if (input.throttle < 0) {
       if (speed > 0.5) brake = s.brakeForce; // moving forward: brake
       else if (speed > -s.maxSpeed * 0.35) engine = s.engineForce * 0.6 * input.throttle; // reverse
@@ -113,6 +122,8 @@ export class Car {
       brake = Math.abs(speed) < 1 ? s.brakeForce : s.brakeForce * 0.05;
     }
 
+    const pull = s.mass * Math.min(MAX_PULL, this.limit?.pull ?? MAX_PULL);
+    engine = Math.max(-pull, Math.min(pull, engine));
     for (let i = 0; i < 4; i++) {
       const front = this.wheels[i].front;
       this.vehicle.setWheelSteering(i, front ? this.steer : 0);
@@ -120,7 +131,7 @@ export class Car {
       this.vehicle.setWheelBrake(i, input.handbrake && !front ? s.brakeForce * 2 : brake);
       this.vehicle.setWheelSideFrictionStiffness(i, input.handbrake && !front ? 0.35 : 1);
     }
-    this.vehicle.updateVehicle(dt);
+    this.vehicle.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS); // not the walker
     if (input.handbrake && !this.grounded) this.airTrick(input, dt);
   }
 

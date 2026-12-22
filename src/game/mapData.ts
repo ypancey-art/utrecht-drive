@@ -37,6 +37,7 @@ export interface Track {
   parts: ({ kind: 'path'; pts: [number, number, number][]; bank?: number[] } | { kind: 'loop'; loop: Loop })[];
   through: { b: number; y: number }[];
   over?: number[]; // buildings whose roof it runs across on a deck (no posts inside them)
+  sky?: boolean; // high above the city: no posts (skyTracks.ts)
   free?: boolean; // there from the start (not built in the city builder)
 }
 export interface CityTree { p: Pt; genus: string; species: string; year: number }

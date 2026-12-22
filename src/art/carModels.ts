@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { CarDims, CarSpec } from '../game/cars';
 import { groundOffset } from '../game/car';
+import { buildBikeModel } from './bikeModel';
 
 // Cars come from "Generic passenger car pack" by Comrade1280 (CC BY 4.0), one GLB with
 // ten cars standing in a circle. Each car is taken out, straightened to face +x and scaled.
@@ -11,6 +12,8 @@ export interface CarModel {
   body: THREE.Group;
   wheels: THREE.Object3D[]; // front-left, front-right, rear-left, rear-right
   /** How far the visual wheels sit outside the physics wheel position (m). */
+  mount?: THREE.Object3D; // where the egg or animal rides (bikes; cars: the roof)
+  animate?(speed: number, steer: number): void; // bikes: lean, steer and turn the wheels
   wheelOutset: number;
   setPaint: (color: number) => void;
   setOpacity: (v: number) => void;
@@ -116,6 +119,7 @@ export async function loadCarAssets(specs: CarSpec[]) {
   }
   const scene = await pack;
   for (const spec of specs) {
+    if (spec.bike) continue; // built in code
     if (!assets.has(spec.model)) assets.set(spec.model, extract(scene, spec.model));
     spec.dims = assets.get(spec.model)!.dims;
   }
@@ -149,6 +153,7 @@ function greyTexture(tex: THREE.Texture) {
 
 /** A new instance of a car, origin at the physics chassis centre. */
 export function buildCarModel(spec: CarSpec, paint = 0, opts: { police?: boolean } = {}): CarModel {
+  if (spec.bike) return buildBikeModel(spec, paint);
   const asset = assets.get(spec.model);
   if (!asset) throw new Error(`Car model not loaded: ${spec.model}`);
   const dims = asset.dims;

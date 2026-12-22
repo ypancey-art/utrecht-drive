@@ -16,6 +16,7 @@ export class Minimap {
   private bg: HTMLCanvasElement;
   private marks: Mark[] = [];
   private tracks: [number, number][][] = [];
+  private spots: [number, number, string][] = [];
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   constructor(map: MapData) {
@@ -24,6 +25,11 @@ export class Minimap {
     this.el.width = this.el.height = Math.round(SIZE * this.dpr);
     this.ctx = this.el.getContext('2d')!;
     this.bg = drawBackground(map);
+  }
+
+  /** Job and loot spots: little pictures, shown when in view. */
+  addSpot(x: number, z: number, icon: string) {
+    this.spots.push([x, z, icon]);
   }
 
   addRamps(ramps: Ramp[]) {
@@ -100,6 +106,15 @@ export class Minimap {
       g.arc(R + ux * (R - 5 * d), R + uy * (R - 5 * d), r, 0, Math.PI * 2);
       g.fill();
       g.stroke();
+    }
+
+    g.font = `${14 * d}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#fff';
+    for (const [x, z, icon] of this.spots) {
+      const [sx, sy] = toScreen(x, z);
+      if (Math.hypot(sx - R, sy - R) < R - 8 * d) g.fillText(icon, sx, sy);
     }
 
     // Other players: coloured dots (on the rim when out of view).

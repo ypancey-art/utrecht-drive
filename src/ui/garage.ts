@@ -106,7 +106,7 @@ export function openGarage(p: Progress, grade: Progress['grade'], onChange: () =
       const owned = p.owned.includes(spec.id);
       const u = upgradesFor(p, spec.id);
       coins.textContent = `🪙 ${p.coins}`;
-      tabs.replaceChildren(...CARS.map((c) => button(c.premium ? `★ ${c.name}` : c.name, () => {
+      tabs.replaceChildren(...CARS.map((c) => button(c.premium ? `★ ${c.name}` : c.bike ? `🏍️ ${t(`bike_${c.bike}`)}` : c.name, () => {
         viewing = c.id;
         render();
       }, c.id === viewing ? 'primary' : '')));
@@ -121,7 +121,7 @@ export function openGarage(p: Progress, grade: Progress['grade'], onChange: () =
       const rows: HTMLElement[] = [stats];
       if (!owned) {
         const sums = spec.problems ?? NEW_CAR_PROBLEMS;
-        rows.push(h('p', { class: 'muted' }, t('newCar', { n: sums })));
+        rows.push(h('p', { class: 'muted' }, t(spec.bike ? 'newBike' : 'newCar', { n: sums })));
         rows.push(h('div', { class: 'row' }, button(t('buy', { n: `🪙 ${spec.price}` }), async () => {
           if (await gate(sums, spec.price)) {
             p.owned.push(spec.id);

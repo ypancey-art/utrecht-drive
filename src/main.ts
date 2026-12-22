@@ -22,6 +22,7 @@ import { sound } from './audio/sound';
 import { tileStatic } from './art/tiles';
 import { applyStreetLooks } from './game/streetLooks';
 import { People } from './game/people';
+import { Doors } from './game/doors';
 import { makePersonVisual, makeCrashFx, loadPeopleModels } from './art/peopleMeshes';
 import { Traffic } from './game/traffic';
 import { buildMissions, MissionRunner, MISSION_SIZE, REACH_RADIUS } from './game/missions';
@@ -37,6 +38,13 @@ import { t, getLang, setLang, onLangChange } from './i18n';
 import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
 import { openGarage } from './ui/garage';
 import { openAlbum } from './ui/album';
+import { skyRaces } from './ui/skyRace';
+import { streetRaces } from './ui/streetRace';
+import { streetLife } from './ui/streetLife';
+import { onFoot } from './ui/onFoot';
+import { EYE } from './game/walker';
+import { activities, type Loan } from './ui/activities';
+import { JOB_KINDS, JOB_ICONS, type JobKind } from './game/jobs';
 import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
 import { buildEggs, makeRider } from './art/eggMeshes';
 import { Minimap } from './ui/minimap';
@@ -93,6 +101,7 @@ function syncModel(model: CarModel, car: Car) {
     _wq.setFromEuler(_e.set(0, s.steering, 0));
     w.quaternion.copy(_q).multiply(_wq).multiply(_sq.setFromAxisAngle(Z, s.rotation));
   });
+  model.animate?.(car.speed, car.wheelState(0).steering);
   model.setOpacity(car.sinking ? Math.max(0, Math.min(1, 1 - (car.sinking - 1.6) / 1.4)) : 1);
 }
 
@@ -193,7 +202,7 @@ async function start() {
   const events = new RAPIER.EventQueue(true);
   water.setBridges(decks);
   mark('bridges');
-  buildMapPhysics(world, map, scenery.trees, decks, dyke, play);
+  buildMapPhysics(world, map, scenery.trees, dyke, play);
   addHedgePhysics(world, map.hedges ?? []);
   addRampPhysics(world, freeRamps.flatMap(rampHulls));
   const loopColliders = addLoopPhysics(world, freeLoops);
@@ -243,8 +252,12 @@ async function start() {
   } catch {
     /* storage unavailable */
   }
+  let foot: ReturnType<typeof onFoot> | null = null;
   const myInfo = (): MyInfo => {
+    // On foot: newer games draw a person, older ones show a scooter.
+    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true };
     const spec = carById(progress.carId);
+    if (loan) return { nick, car: loan.id, paint: loan.paint };
     return { nick, car: spec.id, paint: spec.colors[upgradesFor(progress, spec.id).paint] ?? 0 };
   };
 
@@ -253,27 +266,33 @@ async function start() {
   let model!: CarModel;
   // What rides on the roof: the egg that is hatching, or else the chosen animal.
   let rider: THREE.Object3D | null = null, roofY = 1;
+  // A job vehicle on loan (never saved: after a reload you have your own car).
+  let loan: Loan | null = null;
+  let borrowed = false; // the loan is a parked car you took
+  let cargo: THREE.Object3D | null = null; // getaway loot: where the animal usually sits
   function showRider() {
-    if (rider) model.body.remove(rider);
+    rider?.removeFromParent();
+    rider = null;
+    if (loan || cargo) return;
     rider = makeRider(hatching(progress)?.rarity ?? null, progress.rider);
     if (!rider) return;
-    rider.position.set(-0.2, roofY, 0);
-    model.body.add(rider);
+    if (!model.mount) rider.position.set(-0.2, roofY, 0);
+    (model.mount ?? model.body).add(rider);
   }
   const buildPlayer = () => {
-    const spec = carById(progress.carId);
-    const up = upgradesFor(progress, spec.id);
+    const spec = carById(loan?.id ?? progress.carId);
+    const up = loan ? { engine: 1, tires: 1, armour: 0, paint: 0 } : upgradesFor(progress, spec.id);
     let pose: { x: number; z: number; dx: number; dz: number } | null = null;
     if (car) {
       const p = car.body.translation(), r = car.body.rotation();
       pose = { x: p.x, z: p.z, dx: 1 - 2 * (r.y * r.y + r.z * r.z), dz: 2 * (r.x * r.z - r.w * r.y) };
       car.dispose();
-      if (rider) model.body.remove(rider); // its materials are shared
+      rider?.removeFromParent(); // its materials are shared
       scene.remove(model.body, ...model.wheels);
       disposeCarModel(model);
     }
     car = new Car(world, upgradedStats(spec, up), spec.dims!);
-    model = buildCarModel(spec, spec.colors[up.paint] ?? 0);
+    model = buildCarModel(spec, loan?.paint ?? spec.colors[up.paint] ?? 0);
     scene.add(model.body, ...model.wheels);
     if (pose) car.place(pose.x, pose.z, pose.dx, pose.dz);
     roofY = spec.dims!.height - groundOffset(spec.dims!.wheelR);
@@ -322,7 +341,7 @@ async function start() {
 
   // --- Traffic ---
   const lastHit = new Map<number, number>(); // traffic collider -> time of the last accident
-  const traffic = new Traffic(world, new RoadGraph(map, true), CARS.filter((c) => !c.premium), (spec, color) => {
+  const traffic = new Traffic(world, new RoadGraph(map, true), CARS.filter((c) => !c.premium && !c.bike), (spec, color) => {
     const m = buildCarModel(spec, color);
     scene.add(m.body, ...m.wheels);
     const shadows = shadowSwitch([m.body, ...m.wheels]);
@@ -345,22 +364,26 @@ async function start() {
   }, isTouch ? 8 : 14);
 
   // --- Pedestrians and cyclists ---
+  const doors = new Doors(map, water);
   const people = new People(
     new RoadGraph(map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind)),
     new RoadGraph(map, false, (r) => !r.tunnel && ['cycleway', 'residential', 'living_street'].includes(r.kind), (r) => (r.kind === 'cycleway' ? 1 : 5)),
     (kind) => makePersonVisual(scene, kind),
     isTouch ? 18 : 40,
+    (x, z) => doors.near(x, z),
   );
   const crashFx = makeCrashFx(scene);
   let shake = 0; // camera shake after hitting someone
   people.onHit = (strength, x, z) => {
-    police.addPersonHit();
+    if (!jobs?.active && !streetRace?.racing) police.addPersonHit(); // on the job or racing the police leave you alone
     sound.crash(0.5 + strength * 0.5);
     crashFx.burst(x, z, strength);
     shake = Math.max(shake, 0.15 + strength * 0.35);
   };
 
   // --- Missions ---
+  let jobs: ReturnType<typeof activities> | null = null;
+  let streetRace: ReturnType<typeof streetRaces> | null = null;
   const runner = new MissionRunner(buildMissions(map));
   const markers = new THREE.Group();
   scene.add(markers);
@@ -372,7 +395,7 @@ async function start() {
       b.position.set(tg[0], 0, tg[1]);
       markers.add(b);
     } else {
-      for (const m of runner.missions) {
+      for (const m of jobs?.active ? [] : runner.missions) {
         const b = beam(progress.missionsDone.includes(m.def.id) ? 'done' : 'start', REACH_RADIUS);
         b.position.set(m.start[0], 0, m.start[1]);
         markers.add(b);
@@ -385,7 +408,7 @@ async function start() {
     }
   };
   // Something just built (or chosen in the builder): the arrow shows the way there.
-  let guide: BuildItem | null = null;
+  let guide: Pick<BuildItem, 'where'> | null = null;
   refreshMarkers();
 
   // --- Flows that open screens (driving pauses while a screen is open) ---
@@ -397,6 +420,105 @@ async function start() {
       await fn();
     } finally {
       busy = false;
+    }
+  };
+
+  // --- City jobs (ui/activities.ts) ---
+  jobs = activities({
+    scene, map, graph, world, progress, police, traffic, save, flow, car: () => car, model: () => model,
+    onStreet: (x, z) => scenery.grid.edgeDistance(x, z) < 1.5,
+    lend: (l) => {
+      borrowed = false;
+      const stuck = car.sinking > 0 || car.body.translation().y > 2;
+      loan = l;
+      buildPlayer();
+      if (stuck) spawn();
+    },
+    carry: (loot) => {
+      cargo?.removeFromParent();
+      cargo = loot;
+      if (loot) {
+        if (!model.mount) loot.position.set(-0.2, roofY, 0);
+        (model.mount ?? model.body).add(loot);
+      }
+      showRider();
+    },
+    carVisual: (id, paint) => {
+      const m = buildCarModel(carById(id), paint);
+      scene.add(m.body, ...m.wheels);
+      return {
+        model: m,
+        sync: (c) => syncModel(m, c),
+        dispose: () => {
+          scene.remove(m.body, ...m.wheels);
+          disposeCarModel(m);
+        },
+      };
+    },
+    changed: () => {
+      guide = null;
+      refreshMarkers();
+    },
+    addSpot: (x, z, icon) => minimap.addSpot(x, z, icon),
+  });
+
+  // --- Sky tracks (ui/skyRace.ts) ---
+  const skyRace = skyRaces({
+    scene, world, map, progress, car: () => car, save, flow, colliders: loopColliders,
+    onStart: () => {
+      foot?.stop();
+      jobs!.stop();
+      streetRace?.stop();
+      police.clear(true);
+      guide = null;
+      refreshMarkers();
+    },
+  });
+
+  // --- Street races (ui/streetRace.ts) ---
+  const trafficMax = traffic.max;
+  streetRace = streetRaces({
+    scene, world, graph, progress, car: () => car, save, flow,
+    onStart: () => {
+      foot?.stop();
+      jobs!.stop();
+      police.clear(true);
+      guide = null;
+      refreshMarkers();
+      traffic.clear(); // the road is the race track
+      traffic.max = 0;
+    },
+    onEnd: () => (traffic.max = trafficMax),
+    addSpot: (x, z, icon) => minimap.addSpot(x, z, icon),
+  });
+  /** In any race: missions, police and jobs wait. */
+  const racing = () => skyRace.racing || streetRace!.racing;
+
+  // --- On foot (ui/onFoot.ts) ---
+  foot = onFoot({
+    scene, world, map, grid: scenery.grid, water, car: () => car, max: isTouch ? 3 : 6,
+    borrow: (id, paint, bay) => {
+      loan = { id, paint };
+      borrowed = true;
+      buildPlayer();
+      car.place(bay.x, bay.z, bay.dx, bay.dz);
+    },
+    changed: () => {
+      document.body.classList.toggle('on-foot', !!foot?.walker);
+      room?.setInfo(myInfo());
+    },
+  });
+  /** Your own car again: right where you are. */
+  const callCar = () => {
+    loan = null;
+    borrowed = false;
+    const w = foot!.walker;
+    foot!.stop();
+    buildPlayer();
+    if (w) {
+      const r = nearestRoad(map, w.x, w.z, (r) => r.drivable && !r.tunnel);
+      car.stopSinking();
+      car.place(r.x, r.z, r.dirX, r.dirZ);
     }
   };
 
@@ -527,7 +649,7 @@ async function start() {
   };
 
   const openMenu = () =>
-    flow(async () => {
+    !skyRace.racing && flow(async () => {
       const choice = await dialog(t('menu'), '', [
         { label: t('resume'), value: 'resume', primary: true },
         { label: t('garage'), value: 'garage' },
@@ -535,10 +657,35 @@ async function start() {
         { label: t('changeGrade'), value: 'grade' },
         { label: t('earnCoins'), value: 'earn' },
         { label: t('build'), value: 'build' },
-        { label: t('startChase'), value: 'chase' },
+        ...(jobs!.active
+          ? [{ label: t('jobStop'), value: 'stop' }]
+          : [{ label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
+        ...(foot!.walker || borrowed ? [{ label: t('callCar'), value: 'mycar' }] : []),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
-      if (choice === 'garage') {
+      if (choice === 'mycar') callCar();
+      if (choice === 'chase' || choice === 'garage') foot!.stop();
+      if (choice === 'garage' && borrowed) callCar(); // the garage is about your own car
+      // The garage and a chase end the job first: your own car comes back.
+      if (choice === 'garage' || choice === 'chase') jobs!.stop();
+      if (choice === 'stop') {
+        // After this screen has closed, so the shift summary can open.
+        setTimeout(() => jobs!.finish());
+      } else if (choice === 'jobs') {
+        const kind = await dialog<JobKind | null>(t('jobs'), t('jobsBody'), [
+          ...jobs!.jobList().map((j) => ({ label: `${JOB_ICONS[j.kind]} ${t(`job_${j.kind}`)} · ${Math.round(j.dist)} m`, value: j.kind })),
+          { label: t('notNow'), value: null },
+        ]);
+        if (kind) {
+          guide = { where: jobs!.jobList().find((j) => j.kind === kind)!.at.p };
+          refreshMarkers();
+        }
+      } else if (choice === 'getaway') {
+        if (await dialog(t('getaway'), t('getawayBody'), [{ label: t('notNow'), value: false }, { label: t('raceShow'), value: true, primary: true }])) {
+          guide = { where: jobs!.nearestLoot() };
+          refreshMarkers();
+        }
+      } else if (choice === 'garage') {
         await openGarage(progress, progress.grade, () => {
           save();
           buildPlayer();
@@ -547,6 +694,9 @@ async function start() {
         await openAlbum(progress, () => {
           save();
           showRider();
+        }, (i) => {
+          guide = { where: skyRace.spot(i) };
+          refreshMarkers();
         });
       } else if (choice === 'build') {
         const go = await openBuilder(progress, catalogue, (it) => {
@@ -577,6 +727,7 @@ async function start() {
         });
         if (earned) toast(`🪙 +${earned}`, 1.5);
       } else if (choice === 'chase') {
+        streetRace!.stop();
         police.startChase();
         toast(t('policeComing'), 2.5);
       } else if (choice === 'together') {
@@ -598,7 +749,7 @@ async function start() {
   soundIcons();
 
   const input = new Input($('touch'));
-  input.onReset = () => !isOpen() && spawn();
+  input.onReset = () => !isOpen() && (foot!.walker ? foot!.stop() : skyRace.racing ? skyRace.reset() : streetRace!.racing ? streetRace!.reset() : spawn());
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !isOpen()) openMenu();
   });
@@ -630,6 +781,7 @@ async function start() {
   const stunt = (key: Parameters<typeof t>[0], pts: number, list = '', big = false) => {
     progress.points += pts;
     save();
+    jobs!.stunt();
     sound.coin();
     if (big) window.setTimeout(() => sound.coin(), 140);
     stuntEl.textContent = t(key, { p: pts, list });
@@ -643,6 +795,10 @@ async function start() {
       pointsEl.classList.remove('bump');
     }, big ? 2600 : 1400);
   };
+  const life = streetLife({
+    scene, map, graph, grid: scenery.grid, water, progress, save,
+    reward: (pts) => stunt('stuntSmash', pts),
+  });
   /** Landing after a jump: air time, plus bonuses for cool jumps (far, high, flips, spins, rolls). */
   const eggHud = $('egg-hud');
   const showEggHud = () => {
@@ -660,6 +816,7 @@ async function start() {
     toast(t('hatched', { name: t(`animal_${animal}`) }), 3);
   };
   const landJump = (cp: { x: number; y: number; z: number }, upY: number) => {
+    life.landed(jump.x, jump.z, stunts.air, upY);
     const roof = cp.y > 2.5;
     let pts = Math.min(30, Math.round(stunts.air * 5)) + (roof ? 5 : 0);
     const tricks: string[] = [];
@@ -692,20 +849,34 @@ async function start() {
 
     if (!paused) {
       acc += dt;
-      const controls = input.read();
-      throttleNow = controls.throttle;
+      const controls = jobs!.controls(streetRace!.controls(skyRace.controls(input.read())));
+      const walking = !!foot!.walker;
+      throttleNow = walking ? 0 : controls.throttle;
+      const threats = walking
+        ? [...traffic.units.map((u) => u.car)].map((c) => {
+            const p = c.body.translation(), v = c.body.linvel();
+            return { x: p.x, z: p.z, vx: v.x, vz: v.z };
+          })
+        : [];
       // At most 3 physics steps per frame: on a slow frame, drop time instead of piling up work.
       acc = Math.min(acc, world.timestep * 3);
       while (acc >= world.timestep) {
         if (car.sinking) car.updateSinking(world.timestep);
-        else car.update(controls, world.timestep);
+        else car.update(walking ? STOP : controls, world.timestep);
+        foot!.step(world.timestep, controls, threats);
         police.step(world.timestep, car);
-        traffic.step(world.timestep, car, police.units.map((u) => u.car));
+        jobs!.step(world.timestep);
+        // Traffic brakes for someone on foot as it does for a car.
+        const w = foot!.walker;
+        const onFootCar = w ? [{ body: { translation: () => ({ x: w.x, y: w.y, z: w.z }) } } as unknown as Car] : [];
+        traffic.step(world.timestep, car, [...police.units.map((u) => u.car), ...jobs!.cars(), ...onFootCar]);
         remotes.step(world.timestep);
         world.step(events);
+        skyRace.step(world.timestep);
+        streetRace!.step(world.timestep);
         if (!car.sinking) {
-          drive(Math.abs(car.speed) * world.timestep);
-          const egg = collect(progress, car.body.translation());
+          if (!w) drive(Math.abs(car.speed) * world.timestep);
+          const egg = collect(progress, w ?? car.body.translation());
           if (egg) {
             save();
             showRider();
@@ -750,7 +921,7 @@ async function start() {
         if (cp.y < 1.2 && water.contains(cp.x, cp.z) && scenery.grid.edgeDistance(cp.x, cp.z) > 0.3) {
           car.startSinking();
           sound.splash();
-          toast(t('splash'), 2);
+          toast(t(car.bike ? 'splashBike' : 'splash'), 2);
         }
       } else if (car.sinking > 3) {
         car.stopSinking();
@@ -758,7 +929,7 @@ async function start() {
       }
 
       // Upside down with no wheel on anything (not while riding through a loop).
-      flippedTime = car.flipped && !car.grounded ? flippedTime + dt : 0;
+      flippedTime = !skyRace.racing && car.flipped && !car.grounded ? flippedTime + dt : 0;
       if (flippedTime > 2) {
         spawn();
         flippedTime = 0;
@@ -816,18 +987,30 @@ async function start() {
         }
       }
 
-      traffic.update(dt, car, police.units.map((u) => u.car));
+      traffic.update(dt, car, [...police.units.map((u) => u.car), ...jobs!.cars()]);
+      // Where the player is: in the car, or walking.
+      const w = foot!.walker;
+      const here = w ?? cp;
       {
         const q = car.body.rotation();
-        const hx = 1 - 2 * (q.y * q.y + q.z * q.z), hz = 2 * (q.x * q.z - q.w * q.y);
-        people.update(dt, cp.x, cp.z, car.sinking ? 0 : car.speed, Math.atan2(hz, hx));
-        trees.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed);
-        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), remotes.dots());
+        const heading = w ? w.heading : Math.atan2(2 * (q.x * q.z - q.w * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+        const bumping = w || car.sinking || cp.y > 3 ? 0 : car.speed;
+        people.update(dt, here.x, here.z, bumping, heading);
+        trees.update(dt, here.x, here.z, bumping);
+        if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()]);
+      }
+
+      // Stunt spots, things to smash, city events (only when nothing else is going on).
+      {
+        const v = w ? { x: Math.cos(w.heading) * w.speed, z: Math.sin(w.heading) * w.speed } : car.body.linvel();
+        life.update(dt, { x: here.x, y: here.y, z: here.z, vx: v.x, vz: v.z }, !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing());
       }
 
       // Police: chase, escape or caught.
-      const pr = police.update(dt, car);
-      if (pr === 'escaped') {
+      const pr = racing() ? null : police.update(dt, car);
+      if (jobs!.police(pr)) {
+        if (pr === 'caught') car.update(STOP, world.timestep);
+      } else if (pr === 'escaped') {
         const reward = 10 * police.stars;
         progress.coins += reward;
         save();
@@ -841,7 +1024,7 @@ async function start() {
 
       // Missions.
       const before = runner.active;
-      const res = runner.update(dt, cp.x, cp.z);
+      const res = racing() || w ? null : runner.update(dt, cp.x, cp.z);
       if (res === 'checkpoint') {
         sound.coin();
         refreshMarkers();
@@ -857,14 +1040,21 @@ async function start() {
         toast(t('failed'));
         refreshMarkers();
       }
-      if (!runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
+      // One thing at a time: nothing new is offered during a mission, job, chase or race.
+      const free = !jobs!.active && police.stars === 0;
+      skyRace.frame(busy || !free || !!w || !!runner.active || streetRace!.racing);
+      streetRace!.frame(free && !w && !runner.active && !skyRace.racing && !busy && !car.sinking);
+      jobs!.frame(dt, free && !w && !runner.active && !racing() && !busy && !car.sinking, !w && !runner.active && !racing() && police.stars === 0);
+      // Out of the car only when standing still on the ground with nothing else going on.
+      foot!.frame(dt, here.x, here.z, free && !busy && !runner.active && !racing() && !car.sinking && car.grounded && Math.abs(car.speed) < 2 && cp.y < 3.5);
+      if (free && !w && !racing() && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
       }
     }
 
     // Sound: engine follows speed and throttle; the siren gets louder as police come closer.
-    sound.updateEngine(car.speed / car.stats.maxSpeed, throttleNow, !paused && !car.sinking);
+    sound.updateEngine(car.speed / car.stats.maxSpeed, throttleNow, !paused && !car.sinking && !foot!.walker);
     {
       const pp = car.body.translation();
       let nearest = Infinity;
@@ -872,7 +1062,7 @@ async function start() {
         const c = u.car.body.translation();
         nearest = Math.min(nearest, Math.hypot(c.x - pp.x, c.z - pp.z));
       }
-      sound.updateSiren(paused ? Infinity : nearest);
+      sound.updateSiren(paused ? Infinity : Math.min(nearest, jobs!.siren()));
     }
 
     // Sync visuals.
@@ -881,11 +1071,15 @@ async function start() {
     remotes.update3d(dt);
     if (room) {
       const bp = car.body.translation(), bq = car.body.rotation();
-      room.setPose([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w, car.sinking ? 0 : car.speed, car.wheelState(0).steering]);
+      const w = foot!.walker;
+      if (w) room.setPose([w.x, w.y - EYE + 0.6, w.z, 0, Math.sin(-w.heading / 2), 0, Math.cos(-w.heading / 2), w.speed, 0]);
+      else room.setPose([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w, car.sinking ? 0 : car.speed, car.wheelState(0).steering]);
     }
-    const p = car.body.translation();
+    const walker = foot!.walker;
+    const p = walker ?? car.body.translation();
     const r = car.body.rotation();
-    tmp.set(1 - 2 * (r.y * r.y + r.z * r.z), 0, 2 * (r.x * r.z - r.w * r.y));
+    if (walker) tmp.set(Math.cos(walker.heading), 0, Math.sin(walker.heading));
+    else tmp.set(1 - 2 * (r.y * r.y + r.z * r.z), 0, 2 * (r.x * r.z - r.w * r.y));
     if (tmp.lengthSq() > 0.01) fwd.copy(tmp.normalize());
     // The camera stays a fixed distance behind the car at any speed: only its direction and
     // height are smoothed (smoothing the position made it fall far behind when driving fast).
@@ -893,8 +1087,8 @@ async function start() {
     camFwd.lerp(fwd, 1 - Math.exp(-dt * 5));
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
-    const camY = p.y + 4;
-    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, -9);
+    const camY = p.y + (walker ? 2.6 : 4);
+    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, walker ? -6 : -9);
     camera.position.copy(camPos);
     viewer.x = p.x;
     viewer.z = p.z;
@@ -902,7 +1096,7 @@ async function start() {
     // front of anything solid between the car and the camera (only static things count).
     {
       const head = { x: p.x, y: p.y + 1.2, z: p.z };
-      const solid = (c: RAPIER.Collider) => c.shape.type !== RAPIER.ShapeType.Cylinder; // not trees, lamp posts, track posts
+      const solid = (c: RAPIER.Collider) => c.shape.type !== RAPIER.ShapeType.Cylinder && !c.isSensor(); // not trees, lamp posts, track posts
       const cast = (d: { x: number; y: number; z: number }, max: number) =>
         world.castRay(new RAPIER.Ray(head, d), max, true, RAPIER.QueryFilterFlags.ONLY_FIXED, undefined, undefined, undefined, solid);
       const up = cast({ x: 0, y: 1, z: 0 }, 6);
@@ -931,8 +1125,9 @@ async function start() {
     sky.position.copy(camera.position);
     markers.children.forEach((b) => (b.children[1].rotation.y += dt));
 
+
     // HUD.
-    speedEl.textContent = String(Math.round(Math.abs(car.speed) * 3.6));
+    speedEl.textContent = String(Math.round(Math.abs(walker ? walker.speed : car.speed) * 3.6));
     streetTimer -= dt;
     if (streetTimer <= 0) {
       streetTimer = 0.5;
@@ -948,8 +1143,16 @@ async function start() {
       guide = null; // arrived
       refreshMarkers();
     }
-    const tg = runner.target ?? guide?.where ?? null;
-    missionEl.classList.toggle('hidden', !runner.active);
+    const hud = jobs!.hud();
+    // In a street race the arrows on the road show the way.
+    const tg = streetRace!.racing ? null : (runner.target ?? jobs!.target ?? guide?.where ?? life.target());
+    missionEl.classList.toggle('hidden', !runner.active && !hud);
+    missionTitleEl.classList.toggle('job', !!hud);
+    if (hud) {
+      missionTitleEl.textContent = hud.title;
+      missionTimerEl.textContent = hud.timer;
+      missionTimerEl.classList.toggle('low', hud.low);
+    }
     arrowEl.classList.toggle('hidden', !tg);
     if (tg) {
       if (runner.active) {
@@ -1006,6 +1209,12 @@ async function start() {
       for (let i = 0; i < 6; i++) people.placeAt(i % 2 ? 'cyclist' : 'walker', c.x + fx * (8 + i * 2) - fz * (i - 2.5) * 1.6, c.z + fz * (8 + i * 2) + fx * (i - 2.5) * 1.6, i * 1.1);
     }
     if (qs.get('wanted')) police.addCrash(STAR_LEVELS[Math.min(2, Number(qs.get('wanted')) - 1)]);
+    const qJob = qs.get('job') as JobKind; // ?job=taxi|ambulance|fire|police
+    if (JOB_KINDS.includes(qJob)) jobs!.test(qJob);
+    if (qs.get('loot')) jobs!.testLoot(Number(qs.get('loot')) - 1); // ?loot=1..4: a getaway from that spot
+    if (qs.get('event')) window.setTimeout(() => life.test(qs.get('event') as 'dog', car.body.translation().x, car.body.translation().z), 500); // ?event=icecream|ducks|dog|party
+    if (qs.get('race')) streetRace!.test(Number(qs.get('race')) - 1); // ?race=1..4
+    if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
       progress.carId = qs.get('garage')!;
@@ -1026,7 +1235,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, input: () => input };
 }
 
 start().catch((err) => {

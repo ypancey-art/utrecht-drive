@@ -139,6 +139,7 @@ export function loopGeometry(l: Loop) {
  *  (not on roads, not inside a building), plus four beside each loop. */
 export function trackPosts(t: Track, ok: (x: number, z: number) => boolean) {
   const posts: { x: number; z: number; h: number }[] = [];
+  if (t.sky) return posts;
   for (const part of t.parts) {
     if (part.kind === 'loop') {
       const l = part.loop, c = Math.cos(l.yaw), s = Math.sin(l.yaw), top = (l.y ?? 0) + l.r * 2;

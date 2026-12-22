@@ -214,7 +214,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   scene.add(root);
   const shadows = shadowSwitch([root, bikeRoot]);
   return {
-    sync(x, z, heading, phase, fallen, flight) {
+    sync(x, z, heading, phase, fallen, flight, size = 1) {
       // Far away: hidden, and no animation work (unless flying after a crash).
       const d = distToViewer(x, z);
       const show = d < PEOPLE_HIDE || !!flight;
@@ -224,6 +224,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
       shadows(d < PEOPLE_SHADOW);
       root.position.set(x, 0, z);
       root.rotation.y = -heading;
+      root.scale.setScalar(size);
       const flying = !!flight && fallen === 0 && (flight.y > 0 || flight.spin !== 0);
       if (flying) {
         tilt.position.y = flight.y + PIVOT;
@@ -303,6 +304,44 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
           if (o instanceof THREE.Mesh && o.geometry !== starGeo) o.geometry.dispose();
         });
       wheels = [];
+    },
+  };
+}
+
+/** The player on foot (and other players on foot): one cheerful figure, always drawn. */
+export function makeHero(scene: THREE.Scene) {
+  const root = new THREE.Group();
+  let figure: THREE.Object3D | null = null, mixer: THREE.AnimationMixer | null = null;
+  let playing: THREE.AnimationAction | null = null;
+  const actions = new Map<string, THREE.AnimationAction>();
+  if (kit) {
+    figure = cloneSkinned(kit.figures[1 % kit.figures.length]);
+    figure.rotation.y = Math.PI / 2;
+    figure.scale.setScalar(1.75 / kit.height);
+    root.add(figure);
+    mixer = new THREE.AnimationMixer(figure);
+    for (const [name, clip] of kit.clips) actions.set(name, mixer.clipAction(clip));
+  } else root.add(mesh(upperBody(0.85, 0xd94a3a, SKIN[0], HAIR[1])));
+  scene.add(root);
+  return {
+    root,
+    /** Feet at (x, y, z). */
+    update(dt: number, x: number, y: number, z: number, heading: number, speed: number, airborne: boolean) {
+      root.position.set(x, y, z);
+      root.rotation.y = -heading;
+      const next = actions.get(airborne ? 'fall' : speed > 0.4 ? 'walk' : 'idle') ?? null;
+      if (next && next !== playing) {
+        playing?.fadeOut(0.15);
+        next.reset().fadeIn(0.15).play();
+        playing = next;
+      }
+      if (playing) playing.timeScale = !airborne && speed > 4 ? 1.9 : 1;
+      mixer?.update(dt);
+    },
+    dispose() {
+      mixer?.stopAllAction();
+      figure?.removeFromParent();
+      scene.remove(root);
     },
   };
 }

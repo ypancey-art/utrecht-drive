@@ -3,6 +3,7 @@
 //  - roof ramps: a ramp against a long flat-roofed low building, so you can drive up onto the roof.
 // Each needs a long free run-up (no buildings, trees, hedges, water or railway).
 // Run after the other data steps: npx tsx scripts/place-ramps.ts
+// WARNING: re-rolls every ramp. To add ramps to the current map use scripts/add-ramps.ts.
 import { readFileSync, writeFileSync } from 'node:fs';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { MapData, Pt, Ramp, Loop } from '../src/game/mapData';

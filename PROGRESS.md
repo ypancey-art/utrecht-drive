@@ -201,3 +201,47 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - 30 eggs at fixed places (`src/game/eggs.ts`: 18 on streets, 8 at playgrounds/parks, 4 rare in the flight of free roof/jump ramps; egg id = list index, only add at the end). One egg at a time hatches on the car roof by driving (1/2/3 km, a flip = +300 m); 12 cosmetic animals (`src/art/eggMeshes.ts`), album in the menu (`src/ui/album.ts`), saved in progress
 - Tests: `tests/eggs.test.ts` (rare eggs are test-driven with every car)
 - Not done: other players don't see your animal; no minimap marks; eggs don't come back once found
+
+## Scooter and motorbike; hypercar fix (2026-12-22)
+- `scooter` (150 coins) and `motorbike` (700): same car physics with four wheel contacts set wide and long (much bigger than the visible bike), drawn in code (`src/art/bikeModel.ts`), leaning is visual only; not in traffic; egg/animal rides behind the rider. Both do all loops, tracks and free ramps, except the scooter on the roof kicker at -640,-176
+- Hypercar was undrivable: front wheels lifted under power (no steering), flipped at speed. Pull per wheel capped (`MAX_PULL` in car.ts), steering eases off above 30 m/s, top speed 52. Guarded by `tests/handling.test.ts`
+
+## People come out of buildings (2026-12-22)
+- Popping was from new people being placed on any path node 15-140 m around the car. Now walkers step out of a building wall (`src/game/doors.ts`, found lazily) and go in again after a short trip; where there is no wall, and for all cyclists, spawning is only behind the car or beyond view. `tests/people.test.ts`
+
+## Open bridges, twice as many ramps (2026-12-22)
+- Bridge railings are gone (visuals and colliders)
+- 65 -> 130 free ramps, added by `scripts/add-ramps.ts` without moving the old ones (`place-ramps.ts` re-rolls everything: don't run it). Each new one is test-driven with compact, sport and both bikes
+
+## Sky tracks (2026-12-22)
+- 3 race tracks high above the city (`src/game/skyTracks.ts`: geometry, unlock numbers, medal times; `src/ui/skyRace.ts`: start spots, countdown, finish). Open at 6 eggs + 3 animals, 14 + 6, 24 + 10; track meshes/physics only built once open
+- Everyone races with the same top speed (30 m/s) and compact-like pull, so every car and bike finishes. Fall off: back to the last checkpoint
+- `tests/sky.test.ts` drives all 3 with compact, hypercar, scooter and motorbike without falling. Dev: `?sky=1` (2, 3) starts a race at once
+
+## City jobs and getaways (2026-12-22)
+- Jobs (`src/game/jobs.ts` rules, `src/ui/activities.ts` screens/visuals, `src/art/jobMeshes.ts`): taxi, ambulance, fire engine, police shift. Endless, combo bonus, saved best (`jobBest`), one optional sum at the end to double. The vehicle is on loan (`loan` in main.ts, never saved)
+- Police job: `src/game/runaway.ts` (stays on the streets, stops after being followed or bumped)
+- Getaways (`src/game/getaways.ts`, `src/art/lootMeshes.ts`): 4 loots (1-3 stars), 4 spots, 5 hideouts; uses police.ts; caught = loot goes back, no fine
+- One thing at a time: nothing new is offered during a mission, job, getaway, chase or sky race; no police for hitting people during a job
+- Tests: tests/jobs, getaways, loans (runs the real controller with a pretend browser). Dev: `?job=taxi|ambulance|fire|police`, `?loot=1..4`
+- Known: tests/agents "traffic drives on the streets" is random and now and then fails (3.7% off road, limit 3%); not caused by these changes
+
+## Street life (2026-12-22)
+- Street races: `src/game/streetRace.ts` (4 routes over real streets, opponents move along the route, no physics of their own), `src/ui/streetRace.ts`. Traffic is cleared during a race. Saved `raceBest`
+- 15 secret stunt spots at existing free ramps (`src/game/spots.ts`, saved `spots`, count in the album)
+- Smashables (`src/game/smash.ts`): no physics bodies, max 60 pieces in the air, never a crash for the police; come back > 90 m away
+- City events (`src/game/events.ts`): ice cream van, ducks, lost dog, street party; only when nothing else is going on. Screens/visuals for spots, smashing and events: `src/ui/streetLife.ts`
+- Tests: tests/streetRace, streetLife. Dev: `?race=1..4`, `?event=icecream|ducks|dog|party`
+
+## Get out and walk (2026-12-22)
+- E / button when standing still. `src/game/walker.ts` (character controller, sensor capsule; the flat ground is excluded from its sums or it sinks and sticks), `src/ui/onFoot.ts`, parked cars `src/game/parked.ts` (6 near you, 3 on touch)
+- Borrowed cars use the job `loan` mechanism; "Roep mijn eigen auto" in the menu; R = back into the car. Walking is not saved: a reload starts in the car
+- Other players: info has `foot: true` (new games draw a person; older ones show a car at walking pace)
+- Tests: tests/walker
+
+## Also
+- Menu police chase: escaping now also needs 120 m distance from where it began. Traffic test is seeded
+
+## In progress / next
+- One combined PR for branch `big-update`
+- Not tried by hand: any of this on a real phone or old laptop, how the races and walking feel to a child, play-together with someone on foot

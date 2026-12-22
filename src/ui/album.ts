@@ -1,9 +1,12 @@
+import { SPOTS } from '../game/spots';
 import * as THREE from 'three';
 import { t } from '../i18n';
 import { ANIMALS, EGGS, type AnimalId } from '../game/eggs';
 import type { Progress } from '../game/progress';
 import { makeAnimal } from '../art/eggMeshes';
 import { h, button, modal } from './ui';
+import { SKY_UNLOCKS, skyUnlocked, medal } from '../game/skyTracks';
+import { MEDALS, fmtRace } from './skyRace';
 
 let pictures: Record<string, string> | null = null;
 /** A picture of each animal, drawn once. */
@@ -30,7 +33,7 @@ function drawAnimals() {
 }
 
 /** 12 animals: silhouettes until hatched; tap one you have to take it along. */
-export function openAlbum(p: Progress, onChange: () => void): Promise<void> {
+export function openAlbum(p: Progress, onChange: () => void, onGuide: (track: number) => void): Promise<void> {
   return new Promise((resolve) => {
     const pics = drawAnimals();
     const slots = new Map<AnimalId, HTMLButtonElement>();
@@ -49,11 +52,24 @@ export function openAlbum(p: Progress, onChange: () => void): Promise<void> {
       grid.append(b);
     }
     select();
+    const found = Object.keys(p.animals).length;
+    const tracks = SKY_UNLOCKS.map((u, i) => {
+      const name = `🎢 ${t('raceName', { n: i + 1 })}`, best = p.skyBest[i];
+      if (!skyUnlocked(p, i))
+        return h('p', { class: 'muted' }, `🔒 ${name}: ${t('raceNeed', { e: Math.min(p.eggsFound.length, u.eggs), en: u.eggs, a: Math.min(found, u.animals), an: u.animals })}`);
+      return h('div', { class: 'row' }, h('span', {}, name + (best ? ` · ${fmtRace(best)} s ${MEDALS[medal(i, best)]}` : '')), button(t('raceShow'), () => {
+        close();
+        onGuide(i);
+        resolve();
+      }));
+    });
     const close = modal(
       h('h2', {}, t('album')),
       h('p', {}, t('eggsFound', { n: p.eggsFound.length, total: EGGS.length })),
       h('p', { class: 'muted' }, t('albumHint')),
       grid,
+      ...tracks,
+      h('p', {}, t('spotsFound', { a: p.spots.length, b: SPOTS.length })),
       h('div', { class: 'row' }, button(t('close_album'), () => {
         close();
         resolve();

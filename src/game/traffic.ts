@@ -24,6 +24,8 @@ export class Traffic {
   private specs: CarSpec[];
   private makeVisual: (spec: CarSpec, color: number) => TrafficVisual;
   max: number;
+  /** An ambulance or fire engine with its siren on: cars in front of it pull aside. */
+  siren: Car | null = null;
 
   constructor(world: RAPIER.World, graph: RoadGraph, specs: CarSpec[], makeVisual: (spec: CarSpec, color: number) => TrafficVisual, max = 14) {
     this.world = world;
@@ -121,7 +123,14 @@ export class Traffic {
     const [ax, az] = u.path[0];
     const [bx, bz] = u.path[1] ?? u.path[0];
     const sl = Math.hypot(bx - ax, bz - az) || 1;
-    const tx = ax - ((bz - az) / sl) * LANE - c.x, tz = az + ((bx - ax) / sl) * LANE - c.z;
+    let aside = false;
+    if (this.siren) {
+      const s = this.siren.body.translation();
+      const behind = (c.x - s.x) * fx + (c.z - s.z) * fz;
+      aside = behind > 0 && behind < 35 && Math.hypot(s.x - c.x, s.z - c.z) < 36;
+    }
+    const lane = aside ? LANE + 1.2 : LANE;
+    const tx = ax - ((bz - az) / sl) * lane - c.x, tz = az + ((bx - ax) / sl) * lane - c.z;
     const angle = Math.atan2(fx * tz - fz * tx, fx * tx + fz * tz);
 
     // Slow down for bends and for anything in front.
@@ -133,6 +142,7 @@ export class Traffic {
       const ahead = ox * fx + oz * fz, side = Math.abs(ox * -fz + oz * fx);
       if (ahead > 0 && ahead < 16 && side < 2.6) target = Math.min(target, ahead < 7 ? 0 : (ahead - 7) * 1.2);
     }
+    if (aside) target = Math.min(target, 3);
     const speed = car.speed;
     u.stuck = Math.abs(speed) < 0.5 && target > 1 ? u.stuck + dt : 0;
     const input: DriveInput = {

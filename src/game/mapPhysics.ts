@@ -12,7 +12,6 @@ export function buildMapPhysics(
   world: RAPIER.World,
   map: MapData,
   _trees: Tree[] = [], // trees have no colliders: cars drive through them (they wobble, sceneryMeshes.ts)
-  bridges: { ax: number; az: number; bx: number; bz: number; width: number; rails: [boolean, boolean] }[] = [],
   dyke?: Dyke,
   play?: { items: Item[]; areas: MapData['playgrounds'] },
 ) {
@@ -98,21 +97,6 @@ export function buildMapPhysics(
     for (const tri of ShapeUtils.triangulateShape(ring.map(([x, z]) => new Vector2(x, z)), [])) ri.push(base + tri[0], base + tri[1], base + tri[2]);
   }
   if (ri.length) world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(rv), new Uint32Array(ri)).setFriction(0.9), fixed);
-
-  // Bridge railings, so cars stay on the bridge.
-  for (const b of bridges) {
-    if (!b.rails[0] && !b.rails[1]) continue;
-    const len = Math.hypot(b.bx - b.ax, b.bz - b.az);
-    if (len < 0.05) continue;
-    const ux = (b.bx - b.ax) / len, uz = (b.bz - b.az) / len;
-    const yaw = Math.atan2(-uz, ux);
-    const rot = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
-    for (const side of [-1, 1]) {
-      if (!b.rails[side < 0 ? 1 : 0]) continue;
-      const cx = (b.ax + b.bx) / 2 - uz * side * (b.width / 2), cz = (b.az + b.bz) / 2 + ux * side * (b.width / 2);
-      world.createCollider(RAPIER.ColliderDesc.cuboid(len / 2 + 0.05, 0.6, 0.1).setTranslation(cx, 0.6, cz).setRotation(rot), fixed);
-    }
-  }
 
   // Railway dyke (sloped sides + top) and the railway bridges over the streets.
   if (dyke) {

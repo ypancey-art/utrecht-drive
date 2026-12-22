@@ -17,7 +17,6 @@ export const palette = {
   bank: 0x6f6553,
   bridge: 0x55585e,
   bridgeSide: 0x8d8a83,
-  railing: 0x4a5a66,
   kerb: 0xc9c6bf,
   // Walls (multiplied with the window texture). Tall flats get the first three.
   flats: [0xe9e4da, 0xd6d3cc, 0xcfc4b0],
