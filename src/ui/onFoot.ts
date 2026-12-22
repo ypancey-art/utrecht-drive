@@ -154,6 +154,7 @@ export function onFoot({ scene, world, map, grid, water, car, borrow, changed, m
         populate(x, z, first);
         first = false;
         sweep = 1;
+        for (const p of parked.values()) p.look.lod();
       }
       let label = '';
       if (walker) {
@@ -161,8 +162,11 @@ export function onFoot({ scene, world, map, grid, water, car, borrow, changed, m
         label = nearby() ? t('borrow') : nearOwn() ? t('getIn') : '';
       } else if (allowed) label = t('getOut');
       btn.classList.toggle('hidden', !label);
+      if (document.body.classList.contains('touch-device')) label = label.replace(' (E)', '');
       if (label && btn.textContent !== label) btn.textContent = label;
     },
+    /** Where the parked cars stand now. */
+    bays: () => [...parked.keys()],
     /** How many cars are parked around right now. */
     get parkedCount() {
       return parked.size;

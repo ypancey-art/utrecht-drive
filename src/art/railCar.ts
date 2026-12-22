@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { carById } from '../game/cars';
 import { groundOffset } from '../game/car';
+import { distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW } from './lod';
 import { buildCarModel, disposeCarModel } from './carModels';
 
 const _v = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, -1), _q = new THREE.Quaternion();
@@ -12,8 +13,16 @@ export function railCar(scene: THREE.Scene, carId: string, paint: number) {
   const model = buildCarModel(spec, paint);
   scene.add(model.body, ...model.wheels);
   let spin = 0;
+  const shadows = shadowSwitch([model.body, ...model.wheels]);
   return {
     model,
+    /** For cars that stand still: hidden far away, shadows only close by (like the traffic). */
+    lod() {
+      const d = distToViewer(model.body.position.x, model.body.position.z);
+      model.body.visible = d < CAR_HIDE;
+      for (const w of model.wheels) w.visible = d < CAR_HIDE;
+      if (model.body.visible) shadows(d < CAR_SHADOW);
+    },
     /** Puts it at (x, z), its nose towards (dx, dz). */
     place(x: number, z: number, dx: number, dz: number, speed = 0, dt = 0) {
       const q = model.body.quaternion.setFromAxisAngle(_v.set(0, 1, 0), Math.atan2(-dz, dx));

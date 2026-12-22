@@ -226,6 +226,22 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - Tests: tests/jobs, getaways, loans (runs the real controller with a pretend browser). Dev: `?job=taxi|ambulance|fire|police`, `?loot=1..4`
 - Known: tests/agents "traffic drives on the streets" is random and now and then fails (3.7% off road, limit 3%); not caused by these changes
 
+## Street life (2026-12-22)
+- Street races: `src/game/streetRace.ts` (4 routes over real streets, opponents move along the route, no physics of their own), `src/ui/streetRace.ts`. Traffic is cleared during a race. Saved `raceBest`
+- 15 secret stunt spots at existing free ramps (`src/game/spots.ts`, saved `spots`, count in the album)
+- Smashables (`src/game/smash.ts`): no physics bodies, max 60 pieces in the air, never a crash for the police; come back > 90 m away
+- City events (`src/game/events.ts`): ice cream van, ducks, lost dog, street party; only when nothing else is going on. Screens/visuals for spots, smashing and events: `src/ui/streetLife.ts`
+- Tests: tests/streetRace, streetLife. Dev: `?race=1..4`, `?event=icecream|ducks|dog|party`
+
+## Get out and walk (2026-12-22)
+- E / button when standing still. `src/game/walker.ts` (character controller, sensor capsule; the flat ground is excluded from its sums or it sinks and sticks), `src/ui/onFoot.ts`, parked cars `src/game/parked.ts` (6 near you, 3 on touch)
+- Borrowed cars use the job `loan` mechanism; "Roep mijn eigen auto" in the menu; R = back into the car. Walking is not saved: a reload starts in the car
+- Other players: info has `foot: true` (new games draw a person; older ones show a car at walking pace)
+- Tests: tests/walker
+
+## Also
+- Menu police chase: escaping now also needs 120 m distance from where it began. Traffic test is seeded
+
 ## In progress / next
-- Next: street life and walking on foot ("get out and walk"), then one combined PR for branch `big-update`
-- Not tried by hand: playing the jobs and getaways on a phone, play-together with a job vehicle
+- One combined PR for branch `big-update`
+- Not tried by hand: any of this on a real phone or old laptop, how the races and walking feel to a child, play-together with someone on foot

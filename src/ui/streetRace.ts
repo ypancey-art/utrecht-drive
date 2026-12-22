@@ -151,12 +151,6 @@ export function streetRaces({ scene, world, graph, progress, car, save, flow, on
         body.setNextKinematicRotation(look.model.body.quaternion);
       });
     },
-    /** Where the arrow should point while racing. */
-    target(): [number, number] | null {
-      if (!race) return null;
-      const p = along(race.path, race.s + 40);
-      return [p.x, p.z];
-    },
     dots: (): [number, number, string, string][] => race?.racers.map((r, k) => [r.x, r.z, `#${OPPONENTS[k][1].toString(16).padStart(6, '0')}`, '']) ?? [],
     frame(free: boolean) {
       if (race) {

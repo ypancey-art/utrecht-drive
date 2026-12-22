@@ -665,6 +665,7 @@ async function start() {
       ]);
       if (choice === 'mycar') callCar();
       if (choice === 'chase' || choice === 'garage') foot!.stop();
+      if (choice === 'garage' && borrowed) callCar(); // the garage is about your own car
       // The garage and a chase end the job first: your own car comes back.
       if (choice === 'garage' || choice === 'chase') jobs!.stop();
       if (choice === 'stop') {
@@ -1086,8 +1087,8 @@ async function start() {
     camFwd.lerp(fwd, 1 - Math.exp(-dt * 5));
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
-    const camY = p.y + (walker ? 1.8 : 4);
-    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, walker ? -4.5 : -9);
+    const camY = p.y + (walker ? 2.6 : 4);
+    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, walker ? -6 : -9);
     camera.position.copy(camPos);
     viewer.x = p.x;
     viewer.z = p.z;
@@ -1143,7 +1144,8 @@ async function start() {
       refreshMarkers();
     }
     const hud = jobs!.hud();
-    const tg = streetRace!.target() ?? runner.target ?? jobs!.target ?? guide?.where ?? life.target();
+    // In a street race the arrows on the road show the way.
+    const tg = streetRace!.racing ? null : (runner.target ?? jobs!.target ?? guide?.where ?? life.target());
     missionEl.classList.toggle('hidden', !runner.active && !hud);
     missionTitleEl.classList.toggle('job', !!hud);
     if (hud) {
