@@ -17,7 +17,7 @@ export const JOB_ICONS: Record<JobKind, string> = { taxi: '🚕', ambulance: '�
 
 /** Where each job starts (streets, or the station). */
 export const JOB_SPOTS: Record<JobKind, string> = {
-  taxi: 'station', ambulance: 'Albert Schweitzerdreef', fire: 'Wolgadreef', police: 'Einsteindreef',
+  taxi: 'Moezeldreef', ambulance: 'Albert Schweitzerdreef', fire: 'Wolgadreef', police: 'Einsteindreef',
 };
 export const CLINICS = ['Albert Schweitzerdreef', 'Rhônedreef'];
 

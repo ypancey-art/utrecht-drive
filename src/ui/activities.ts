@@ -1,5 +1,5 @@
-// City jobs in the city: the start spots, the vehicle on loan, what you see and the pop-ups.
-// One activity at a time. The rules are in game/jobs.ts.
+// City jobs and silly getaways: the start spots, the vehicle on loan, what you see and the pop-ups.
+// One activity at a time. The rules are in game/jobs.ts and game/getaways.ts.
 import * as THREE from 'three';
 import { t, type TextKey } from '../i18n';
 import type { MapData, Pt } from '../game/mapData';
@@ -16,6 +16,8 @@ import { beam } from '../art/markers';
 import { clinicSign, disposeMesh, emoji, flames, jobKit, waterJet } from '../art/jobMeshes';
 import { makePersonVisual } from '../art/peopleMeshes';
 import { sound } from '../audio/sound';
+import { Getaway, LOOT_SPOTS, getawayReward, randomHideout, randomLoot, type Loot } from '../game/getaways';
+import { lootMesh } from '../art/lootMeshes';
 import { button, dialog, mathGate, toast } from './ui';
 
 export interface Loan { id: string; paint: number }
@@ -36,6 +38,8 @@ export interface ActivityDeps {
   /** Swaps the player's car for a job vehicle, or back to their own (null). */
   lend: (loan: Loan | null) => void;
   carVisual: (carId: string, paint: number) => { model: CarModel; sync: (car: Car) => void; dispose: () => void };
+  /** Puts the loot on the car (or takes it off: null). */
+  carry: (loot: THREE.Object3D | null) => void;
   /** Something started or stopped: the game updates its markers. */
   changed: () => void;
   addSpot: (x: number, z: number, icon: string) => void;
@@ -84,6 +88,26 @@ export function activities(d: ActivityDeps) {
     scene.add(sign);
     d.addSpot(c.p[0], c.p[1], '🏥');
   }
+
+  // Loot lies waiting at its spots; each gets something else after you have been.
+  const lootSpots = LOOT_SPOTS.map((name, i) => {
+    const at = namedPlace(map, name), g = marker(at.p, 'loot', '🎁');
+    spots.add(g);
+    d.addSpot(at.p[0], at.p[1], '🎁');
+    const spot = { id: `loot${i}`, at, g, loot: null as unknown as Loot, mesh: null as THREE.Group | null };
+    fill(spot);
+    return spot;
+  });
+  function fill(spot: { at: Place; g: THREE.Group; loot: Loot; mesh: THREE.Group | null }) {
+    if (spot.mesh) disposeMesh(spot.mesh);
+    spot.loot = randomLoot();
+    spot.mesh = lootMesh(spot.loot.id);
+    spot.mesh.scale.setScalar(1.6);
+    spot.mesh.position.y = 0.3;
+    spot.g.add(spot.mesh);
+  }
+  let getaway: { run: Getaway; mesh: THREE.Group; goal: THREE.Group } | null = null;
+  const lootName = (l: Loot) => t(`loot_${l.id}`);
 
   let job: Running | null = null;
   let asked = ''; // the spot we asked at; asked again only after driving away
@@ -165,8 +189,47 @@ export function activities(d: ActivityDeps) {
     if (kind === 'fire') toast(t('fireHint'), 5);
   }
 
+  function startGetaway(spot: (typeof lootSpots)[number]) {
+    const loot = spot.loot, hideout = randomHideout(map, spot.at.p);
+    const mesh = lootMesh(loot.id);
+    mesh.rotation.y = 0.8; // at an angle: the bicycle is not just a stripe from behind
+    const goal = marker(hideout.p, 'loot', '🏠');
+    scene.add(goal);
+    getaway = { run: new Getaway(loot, hideout, [car().body.translation().x, car().body.translation().z], d.police), mesh, goal };
+    d.carry(mesh);
+    fill(spot);
+    spots.visible = false;
+    quit.textContent = t('jobStop');
+    quit.classList.remove('hidden');
+    d.changed();
+    toast(t('policeComing'), 2.5);
+  }
+
+  function endGetaway() {
+    if (!getaway) return;
+    d.carry(null);
+    disposeMesh(getaway.mesh);
+    disposeMesh(getaway.goal);
+    getaway = null;
+    spots.visible = true;
+    quit.classList.add('hidden');
+    d.changed();
+  }
+
+  const offerLoot = (spot: (typeof lootSpots)[number]) =>
+    flow(async () => {
+      const go = await dialog(`${spot.loot.icon} ${t('lootAsk', { loot: lootName(spot.loot) })}`, t('lootAskBody', { stars: '★'.repeat(spot.loot.stars) }),
+        [{ label: t('notNow'), value: false }, { label: t('lootGo'), value: true, primary: true }]);
+      if (go) startGetaway(spot);
+    });
+
   /** Ends whatever is running and gives the player their own car back. */
   function stop(summary: boolean) {
+    if (getaway) {
+      d.police.clear();
+      endGetaway();
+    }
+    if (!job) return;
     if (!job) return;
     const { shift, kit, runaway, runawayLook, props } = job;
     clearProps(job);
@@ -180,9 +243,9 @@ export function activities(d: ActivityDeps) {
     progress.jobBest[k] = Math.max(progress.jobBest[k], shift.done);
     d.save();
     d.lend(null);
+    asked = shift.kind;
     quit.classList.add('hidden');
     spots.visible = true;
-    asked = shift.kind;
     d.changed();
     if (summary && shift.earned) shiftOver(shift.done, shift.earned);
   }
@@ -229,15 +292,17 @@ export function activities(d: ActivityDeps) {
 
   return {
     get active() {
-      return !!job;
+      return !!job || !!getaway;
     },
     /** Where the arrow should point. */
     get target(): Pt | null {
+      if (getaway) return getaway.run.hideout.p;
       if (!job) return null;
       const s = job.shift;
       return s.site ? s.site.road : s.target;
     },
     hud(): Hud | null {
+      if (getaway) return { title: `${getaway.run.loot.icon} ${t('lootTitle')}`, timer: '', low: false };
       if (!job) return null;
       const s = job.shift;
       let title: string;
@@ -255,6 +320,22 @@ export function activities(d: ActivityDeps) {
       const p = job?.runaway?.car.body.translation();
       return p ? [[p.x, p.z, '#ff2020', '']] : [];
     },
+    /** What the police did this frame. True: it was about the loot (no fine, no coins for escaping). */
+    police(chase: 'caught' | 'escaped' | null): boolean {
+      if (!getaway) return false;
+      const p = car().body.translation(), loot = getaway.run.loot;
+      const end = getaway.run.update(chase, p.x, p.z);
+      if (!end) return true;
+      endGetaway();
+      if (end === 'won') {
+        const coins = getawayReward(loot), name = lootName(loot);
+        progress.coins += coins;
+        d.save();
+        sound.coin();
+        toast(t('lootWon', { loot: name[0].toUpperCase() + name.slice(1), n: coins }), 3.5);
+      } else toast(t(`lootLost${Math.floor(Math.random() * 3)}` as TextKey), 3.5);
+      return true;
+    },
     controls(c: DriveInput) {
       input = c;
       return c;
@@ -270,8 +351,10 @@ export function activities(d: ActivityDeps) {
     frame(dt: number, canOffer: boolean, idle: boolean) {
       time += dt;
       const c = car(), p = c.body.translation();
+      if (getaway) return;
       if (!job) {
         spots.visible = idle;
+        for (const s of lootSpots) s.mesh!.rotation.y = time;
         let near = false;
         for (const s of jobSpots) {
           const dist = Math.hypot(p.x - s.at.p[0], p.z - s.at.p[1]);
@@ -280,6 +363,15 @@ export function activities(d: ActivityDeps) {
             asked = s.kind;
             near = true;
             offerJob(s.kind);
+          }
+        }
+        for (const s of lootSpots) {
+          const dist = Math.hypot(p.x - s.at.p[0], p.z - s.at.p[1]);
+          if (asked === s.id && dist < 16) near = true;
+          if (canOffer && dist < 7 && p.y < 2 && asked !== s.id) {
+            asked = s.id;
+            near = true;
+            offerLoot(s);
           }
         }
         if (!near) asked = '';
@@ -318,9 +410,15 @@ export function activities(d: ActivityDeps) {
       const p = car().body.translation();
       return jobSpots.map((s) => ({ ...s, dist: Math.hypot(p.x - s.at.p[0], p.z - s.at.p[1]) })).sort((a, b) => a.dist - b.dist);
     },
+    /** Menu: the nearest loot. */
+    nearestLoot(): Pt {
+      const p = car().body.translation(), d2 = (s: (typeof lootSpots)[number]) => Math.hypot(p.x - s.at.p[0], p.z - s.at.p[1]);
+      return lootSpots.reduce((a, b) => (d2(b) < d2(a) ? b : a)).at.p;
+    },
     stop: () => stop(false),
     finish: () => stop(true),
     /** Testing: start a job straight away. */
     test: (kind: JobKind) => startJob(kind),
+    testLoot: (i: number) => startGetaway(lootSpots[i] ?? lootSpots[0]),
   };
 }

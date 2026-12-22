@@ -218,5 +218,14 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - Everyone races with the same top speed (30 m/s) and compact-like pull, so every car and bike finishes. Fall off: back to the last checkpoint
 - `tests/sky.test.ts` drives all 3 with compact, hypercar, scooter and motorbike without falling. Dev: `?sky=1` (2, 3) starts a race at once
 
+## City jobs and getaways (2026-12-22)
+- Jobs (`src/game/jobs.ts` rules, `src/ui/activities.ts` screens/visuals, `src/art/jobMeshes.ts`): taxi, ambulance, fire engine, police shift. Endless, combo bonus, saved best (`jobBest`), one optional sum at the end to double. The vehicle is on loan (`loan` in main.ts, never saved)
+- Police job: `src/game/runaway.ts` (stays on the streets, stops after being followed or bumped)
+- Getaways (`src/game/getaways.ts`, `src/art/lootMeshes.ts`): 4 loots (1-3 stars), 4 spots, 5 hideouts; uses police.ts; caught = loot goes back, no fine
+- One thing at a time: nothing new is offered during a mission, job, getaway, chase or sky race; no police for hitting people during a job
+- Tests: tests/jobs, getaways, loans (runs the real controller with a pretend browser). Dev: `?job=taxi|ambulance|fire|police`, `?loot=1..4`
+- Known: tests/agents "traffic drives on the streets" is random and now and then fails (3.7% off road, limit 3%); not caused by these changes
+
 ## In progress / next
-- Queue done; the combined PR for branch `big-update` still has to be opened
+- Next: street life and walking on foot ("get out and walk"), then one combined PR for branch `big-update`
+- Not tried by hand: playing the jobs and getaways on a phone, play-together with a job vehicle

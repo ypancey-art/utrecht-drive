@@ -261,10 +261,11 @@ async function start() {
   let rider: THREE.Object3D | null = null, roofY = 1;
   // A job vehicle on loan (never saved: after a reload you have your own car).
   let loan: Loan | null = null;
+  let cargo: THREE.Object3D | null = null; // getaway loot: where the animal usually sits
   function showRider() {
     rider?.removeFromParent();
     rider = null;
-    if (loan) return;
+    if (loan || cargo) return;
     rider = makeRider(hatching(progress)?.rarity ?? null, progress.rider);
     if (!rider) return;
     if (!model.mount) rider.position.set(-0.2, roofY, 0);
@@ -422,6 +423,15 @@ async function start() {
       loan = l;
       buildPlayer();
       if (stuck) spawn();
+    },
+    carry: (loot) => {
+      cargo?.removeFromParent();
+      cargo = loot;
+      if (loot) {
+        if (!model.mount) loot.position.set(-0.2, roofY, 0);
+        (model.mount ?? model.body).add(loot);
+      }
+      showRider();
     },
     carVisual: (id, paint) => {
       const m = buildCarModel(carById(id), paint);
@@ -590,7 +600,7 @@ async function start() {
         { label: t('build'), value: 'build' },
         ...(jobs!.active
           ? [{ label: t('jobStop'), value: 'stop' }]
-          : [{ label: t('jobs'), value: 'jobs' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
+          : [{ label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
       // The garage and a chase end the job first: your own car comes back.
@@ -605,6 +615,11 @@ async function start() {
         ]);
         if (kind) {
           guide = { where: jobs!.jobList().find((j) => j.kind === kind)!.at.p };
+          refreshMarkers();
+        }
+      } else if (choice === 'getaway') {
+        if (await dialog(t('getaway'), t('getawayBody'), [{ label: t('notNow'), value: false }, { label: t('raceShow'), value: true, primary: true }])) {
+          guide = { where: jobs!.nearestLoot() };
           refreshMarkers();
         }
       } else if (choice === 'garage') {
@@ -902,7 +917,9 @@ async function start() {
 
       // Police: chase, escape or caught.
       const pr = skyRace.racing ? null : police.update(dt, car);
-      if (pr === 'escaped') {
+      if (jobs!.police(pr)) {
+        if (pr === 'caught') car.update(STOP, world.timestep);
+      } else if (pr === 'escaped') {
         const reward = 10 * police.stars;
         progress.coins += reward;
         save();
@@ -1095,6 +1112,7 @@ async function start() {
     if (qs.get('wanted')) police.addCrash(STAR_LEVELS[Math.min(2, Number(qs.get('wanted')) - 1)]);
     const qJob = qs.get('job') as JobKind; // ?job=taxi|ambulance|fire|police
     if (JOB_KINDS.includes(qJob)) jobs!.test(qJob);
+    if (qs.get('loot')) jobs!.testLoot(Number(qs.get('loot')) - 1); // ?loot=1..4: a getaway from that spot
     if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];

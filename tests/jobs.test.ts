@@ -34,6 +34,8 @@ test('job places are on a street and can be driven to', async () => {
   }
   for (const s of sites) assert.ok(Math.hypot(s.fire[0] - s.road[0], s.fire[1] - s.road[1]) <= 18, 'fire too far from its street');
   const spots = JOB_KINDS.map((k) => namedPlace(map, JOB_SPOTS[k]).p);
+  const home = namedPlace(map, 'station').p; // where you start: no pop-up right away
+  for (const p of spots) assert.ok(Math.hypot(p[0] - home[0], p[1] - home[1]) > 40, 'job spot where you start');
   for (const p of spots)
     for (const m of buildMissions(map)) assert.ok(Math.hypot(p[0] - m.start[0], p[1] - m.start[1]) > REACH_RADIUS * 2, `job spot on top of mission ${m.def.id}`);
 });
