@@ -43,6 +43,7 @@ import { streetRaces } from './ui/streetRace';
 import { streetLife } from './ui/streetLife';
 import { onFoot } from './ui/onFoot';
 import { talking } from './ui/talk';
+import { pieFight } from './ui/pieFight';
 import { Cycling } from './game/cycling';
 import { EYE } from './game/walker';
 import { activities, type Loan } from './ui/activities';
@@ -274,6 +275,7 @@ async function start() {
   let loan: Loan | null = null;
   let borrowed = false; // the loan is a parked car you took
   let talk: ReturnType<typeof talking> | null = null;
+  let party: ReturnType<typeof pieFight> | null = null;
   const cycling = new Cycling();
   let built = { id: '', paint: 0 }; // what the player's vehicle is now
   const onBicycle = () => built.id === 'bicycle';
@@ -548,11 +550,25 @@ async function start() {
     heroEmote: (name) => foot!.hero?.emote(name),
     free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing(),
     takeBike: (paint, x, z, heading) => foot!.ride(paint, { x, z, heading }),
+    extras: (p) => (p.kind === 'walker' && !talk!.busy ? [{ label: t('pieAsk'), act: () => (talk!.close(), party!.start(p)) }] : []),
   });
+  /** A cake stall: the first path spot near each of these places. */
+  const stallAt = ([x, z]: [number, number]) => walkGraph.pts[walkGraph.nearest(x, z)];
+  party = pieFight({
+    scene, world, people, progress, save,
+    walker: () => foot!.walker,
+    heroEmote: (name) => foot!.hero?.emote(name, name === 'throw' ? 0.5 : 2),
+    stalls: [map.stations[0]?.p ?? [0, 0], [-258, 290] as [number, number], [-4, 248] as [number, number]].map(stallAt),
+    free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing() && !talk!.busy,
+  });
+  foot.provide((w) => party!.option(w));
+  /** A favour or a pie fight is going on: nothing else is offered meanwhile. */
+  const occupied = () => talk!.busy || party!.busy;
   foot.provide((w) => talk!.option(w));
   /** Before a race or a chase: not on a bicycle. */
   const offBicycle = () => {
     talk!.cancel();
+    party!.stop();
     if (onBicycle()) callCar();
   };
 
@@ -693,7 +709,7 @@ async function start() {
         { label: t('build'), value: 'build' },
         ...(jobs!.active
           ? [{ label: t('jobStop'), value: 'stop' }]
-          : [...(talk!.busy ? [{ label: t('favourStop'), value: 'nofavour' }] : []), { label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
+          : [...(occupied() ? [{ label: t('favourStop'), value: 'nofavour' }] : []), { label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
         ...(foot!.walker || borrowed ? [{ label: t('callCar'), value: 'mycar' }] : []),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
@@ -762,6 +778,7 @@ async function start() {
         if (earned) toast(`🪙 +${earned}`, 1.5);
       } else if (choice === 'nofavour') {
         talk!.cancel();
+        party!.stop();
       } else if (choice === 'chase') {
         offBicycle();
         streetRace!.stop();
@@ -1040,7 +1057,7 @@ async function start() {
       // Stunt spots, things to smash, city events (only when nothing else is going on).
       {
         const v = w ? { x: Math.cos(w.heading) * w.speed, z: Math.sin(w.heading) * w.speed } : car.body.linvel();
-        life.update(dt, { x: here.x, y: here.y, z: here.z, vx: v.x, vz: v.z }, !busy && !talk!.busy && !jobs!.active && police.stars === 0 && !runner.active && !racing());
+        life.update(dt, { x: here.x, y: here.y, z: here.z, vx: v.x, vz: v.z }, !busy && !occupied() && !jobs!.active && police.stars === 0 && !runner.active && !racing());
       }
 
       // Police: chase, escape or caught.
@@ -1078,15 +1095,16 @@ async function start() {
         refreshMarkers();
       }
       // One thing at a time: nothing new is offered during a mission, job, chase or race.
-      const free = !jobs!.active && police.stars === 0 && !talk!.busy;
+      const free = !jobs!.active && police.stars === 0 && !occupied();
       talk!.update(dt, here.x, here.z, !w);
+      party!.update(dt);
       skyRace.frame(busy || !free || !!w || !!runner.active || streetRace!.racing);
       streetRace!.frame(free && !w && !runner.active && !skyRace.racing && !busy && !car.sinking);
       jobs!.frame(dt, free && !w && !runner.active && !racing() && !busy && !car.sinking, !w && !runner.active && !racing() && police.stars === 0);
       // Out of the car only when standing still on the ground with nothing else going on.
       // Off a bicycle anywhere you have stopped; out of a car only on the ground with nothing else going on.
       const still = !busy && !car.sinking && car.grounded && Math.abs(car.speed) < 2;
-      foot!.frame(dt, here.x, here.z, still && (onBicycle() ? !racing() : free && !runner.active && !racing() && cp.y < 3.5) || (still && talk!.busy && !racing() && cp.y < 3.5));
+      foot!.frame(dt, here.x, here.z, still && (onBicycle() ? !racing() : free && !runner.active && !racing() && cp.y < 3.5) || (still && occupied() && !racing() && cp.y < 3.5));
       if (free && !w && !onBicycle() && !racing() && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
@@ -1266,6 +1284,7 @@ async function start() {
       const p = people.placeAt('walker', w.x + Math.cos(w.heading) * 2.5, w.z + Math.sin(w.heading) * 2.5, w.heading + Math.PI);
       p.quest = true;
     }, 300);
+    if (qs.has('pies')) window.setTimeout(() => (foot!.getOut(), party!.start(null)), 300); // ?pies: a pie fight at once
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
       progress.carId = qs.get('garage')!;
@@ -1286,7 +1305,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, input: () => input };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, input: () => input };
 }
 
 start().catch((err) => {

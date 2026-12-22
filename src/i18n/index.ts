@@ -270,6 +270,12 @@ const nl = {
   gotBall: 'Te pakken! Breng de bal terug.',
   favourSum: 'Help met deze som',
   riddleNo: 'Bijna! Probeer nog eens.',
+  pieTake: '🥧 Taarten pakken (E)',
+  pieThrow: 'Gooi (F)',
+  pieGot: '10 slagroomtaarten! Gooi met F of de roze knop.',
+  pieStart: 'Taartengevecht!',
+  pieEnd: 'Wat een knoeiboel! {s} treffers, +{n} 🪙',
+  pieAsk: '🥧 Taartengevecht!',
 };
 type Dict = Record<keyof typeof nl, string>;
 const en: Dict = {
@@ -543,6 +549,12 @@ const en: Dict = {
   gotBall: 'Got it! Bring the ball back.',
   favourSum: 'Help with this sum',
   riddleNo: 'Nearly! Have another go.',
+  pieTake: '🥧 Take pies (E)',
+  pieThrow: 'Throw (F)',
+  pieGot: '10 cream pies! Throw with F or the pink button.',
+  pieStart: 'Pie fight!',
+  pieEnd: 'What a mess! {s} hits, +{n} 🪙',
+  pieAsk: '🥧 Pie fight!',
 };
 const dictionaries = { nl, en };
 const GRADE_NAMES = {
