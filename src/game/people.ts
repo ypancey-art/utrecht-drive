@@ -15,13 +15,16 @@ export interface Flight {
   bike?: { x: number; y: number; z: number; spin: number; heading: number; rest: boolean };
 }
 
+/** A reaction played by a person (or the player): t = seconds since it began. */
+export interface Emote { name: 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'throw' | 'duck' | 'idle'; t: number }
+
 export interface PersonVisual {
   /** x, z, heading (radians, 0 = +x), walk phase, fallen 0..1, flying (when in the air or crashed) */
-  sync: (x: number, z: number, heading: number, phase: number, fallen: number, flight?: Flight | null, size?: number) => void;
+  sync: (x: number, z: number, heading: number, phase: number, fallen: number, flight?: Flight | null, size?: number, emote?: Emote | null) => void;
   dispose: () => void;
 }
 
-interface Person {
+export interface Person {
   kind: PersonKind;
   x: number;
   z: number;
@@ -45,8 +48,13 @@ interface Person {
   visual: PersonVisual;
   leaving?: boolean; // walking away from the wall they came out of
   home?: boolean; // walking to a wall to go in
+  held?: boolean; // talking, waiting or in a game: stands still and is never recycled
+  face?: Pt; // what a held person looks at
+  emote?: Emote | null;
+  quest?: boolean; // has a small favour to ask (marked "!")
 }
 
+const STILL: Emote = { name: 'idle', t: 0 };
 const G = 14; // a bit more than real gravity: snappier, cartoonier arcs
 
 const WALK = 1.35, RIDE = 4.6; // m/s
@@ -85,11 +93,14 @@ export class People {
     }
     for (const p of [...this.list]) {
       // Far away (they are not drawn there), or gone in through a wall.
-      if (Math.hypot(p.x - px, p.z - pz) > 190 || (p.home && !p.path.length)) {
+      if (!p.held && (Math.hypot(p.x - px, p.z - pz) > 190 || (p.home && !p.path.length))) {
         this.remove(p);
         continue;
       }
-      if (p.down > 0) {
+      if (p.emote) p.emote.t += dt;
+      if (p.held) {
+        if (p.face) p.heading = Math.atan2(p.face[1] - p.z, p.face[0] - p.x);
+      } else if (p.down > 0) {
         p.down -= dt;
         if (p.crash) this.fly(p, dt);
       } else {
@@ -102,7 +113,7 @@ export class People {
       // Lying down after landing; standing up again in the last half second.
       const fallen = c ? (c.landed ? Math.min(1, p.down * 2) : 0) : 0;
       p.visual.sync(p.x, p.z, c ? p.fallDir : p.heading, p.phase, fallen,
-        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p));
+        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p), p.emote ?? (p.held ? STILL : null));
     }
   }
 
@@ -183,9 +194,37 @@ export class People {
     }
   }
 
+  /** Stops someone for a chat or a game. Someone on the ground gets straight up. */
+  hold(p: Person, face?: Pt) {
+    Object.assign(p, { held: true, face, down: 0, crash: null, leaving: false });
+    if (p.home) (p.path = []), (p.home = false);
+  }
+
+  /** Carry on as before. */
+  release(p: Person) {
+    Object.assign(p, { held: false, face: undefined, emote: null, speed: p.speed || (p.kind === 'cyclist' ? RIDE : WALK) });
+  }
+
+  /** The nearest person standing or walking within r metres. */
+  nearest(x: number, z: number, r: number, kind?: PersonKind): Person | null {
+    let best: Person | null = null;
+    for (const p of this.list) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < r && p.down <= 0 && (!kind || p.kind === kind)) (best = p), (r = d);
+    }
+    return best;
+  }
+
+  /** Takes someone away at once (a cyclist who hands over their bike is replaced by a walker). */
+  drop(p: Person) {
+    if (this.list.includes(p)) this.remove(p);
+  }
+
   /** Testing aid: put someone at a spot, standing still. */
-  placeAt(kind: PersonKind, x: number, z: number, heading: number) {
-    this.list.push({ kind, x, z, heading, path: [], from: [x, z], lx: x, lz: z, speed: 0, phase: 1, side: 0, down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind) });
+  placeAt(kind: PersonKind, x: number, z: number, heading: number): Person {
+    const p: Person = { kind, x, z, heading, path: [], from: [x, z], lx: x, lz: z, speed: 0, phase: 1, side: 0, down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind) };
+    this.list.push(p);
+    return p;
   }
 
   clear() {
@@ -228,7 +267,7 @@ export class People {
       kind, x, z, heading, path: path.slice(1), from: path[0], lx: x, lz: z,
       speed: (bike ? RIDE : WALK) * (0.8 + Math.random() * 0.4),
       phase: Math.random() * 10, side: bike ? 0.7 : 0.4 + Math.random() * 0.5,
-      down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind), leaving: !!door,
+      down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind), leaving: !!door, quest: kind === 'walker' && Math.random() < 0.18,
     });
   }
 

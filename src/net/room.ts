@@ -18,7 +18,7 @@ import { Mqtt } from './mqtt';
 import { validNick, nickName, type Nick } from '../game/nicknames';
 import { CARS } from '../game/cars';
 
-export interface PlayerInfo { id: string; nick: Nick; name: string; car: string; paint: number; foot?: boolean }
+export interface PlayerInfo { id: string; nick: Nick; name: string; car: string; paint: number; foot?: boolean; bike?: boolean }
 export type MyInfo = Omit<PlayerInfo, 'id' | 'name'>;
 /** Car pose: x, y, z, quaternion x, y, z, w, speed (m/s), steering (rad). */
 export type Pose = number[];
@@ -200,8 +200,8 @@ export class Room {
       if (!known && this.players.size >= MAX_PLAYERS - 1) return; // room is full: ignore extra players
       const car = CARS.some((c) => c.id === d.car) ? String(d.car) : CARS[0].id;
       const paint = Number.isInteger(d.paint) && d.paint! >= 0 && d.paint! <= 0xffffff ? d.paint! : 0;
-      const info: PlayerInfo = { id, nick: d.nick, name: nickName(d.nick), car, paint, foot: d.foot === true };
-      if (known && known.car === info.car && known.paint === info.paint && known.foot === info.foot && known.nick.join() === info.nick.join()) return;
+      const info: PlayerInfo = { id, nick: d.nick, name: nickName(d.nick), car, paint, foot: d.foot === true, bike: d.bike === true };
+      if (known && known.car === info.car && known.paint === info.paint && known.foot === info.foot && known.bike === info.bike && known.nick.join() === info.nick.join()) return;
       this.players.set(id, info);
       if (this.ready) (known ? this.on.info : this.on.join)(info);
     } else if (!this.ready) return;

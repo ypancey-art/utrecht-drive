@@ -2,7 +2,7 @@ import type { CarStats } from './car';
 
 /** Size of a car, measured from its 3D model when it loads (metres). Forward is +x. */
 export interface CarDims { length: number; width: number; height: number; wheelR: number; wheelbase: number; track: number; bike?: Bike }
-export type Bike = 'scooter' | 'sport';
+export type Bike = 'scooter' | 'sport' | 'city';
 
 export interface CarSpec {
   id: string;
@@ -136,7 +136,17 @@ export const POLICE: CarSpec = {
   armour: 1,
 };
 
-export const carById = (id: string) => CARS.find((c) => c.id === id) ?? CARS[0];
+/** The city bicycle: borrowed on the street, never sold, so it is not one of CARS. Same physics as
+ *  the motorbikes (four wheel contacts set wider than what you see), only smaller and gentler. */
+export const BICYCLE: CarSpec = {
+  id: 'bicycle', name: 'Fiets', model: '', bike: 'city', price: 0,
+  colors: [0x1e1f22, 0xd8413a, 0x2f7fd8, 0x43a75b, 0xf2efe6, 0xf2c14e],
+  stats: { mass: 1100, engineForce: 2000, brakeForce: 90, maxSpeed: 8.4, maxSteer: 0.75, grip: 3.3 },
+  armour: 1,
+  dims: { length: 2.1, width: 1, height: 1.8, wheelR: 0.34, wheelbase: 1.6, track: 0.45, bike: 'city' },
+};
+
+export const carById = (id: string) => (id === BICYCLE.id ? BICYCLE : CARS.find((c) => c.id === id) ?? CARS[0]);
 
 export type UpgradeKind = 'engine' | 'tires' | 'armour';
 export const UPGRADE_KINDS: UpgradeKind[] = ['engine', 'tires', 'armour'];

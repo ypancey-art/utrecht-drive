@@ -26,7 +26,7 @@ import { Doors } from './game/doors';
 import { makePersonVisual, makeCrashFx, loadPeopleModels } from './art/peopleMeshes';
 import { Traffic } from './game/traffic';
 import { buildMissions, MissionRunner, MISSION_SIZE, REACH_RADIUS } from './game/missions';
-import { CARS, POLICE, carById, upgradedStats, armourFactor } from './game/cars';
+import { CARS, BICYCLE, POLICE, carById, upgradedStats, armourFactor } from './game/cars';
 import { GRADES, loadProgress, saveProgress, upgradesFor } from './game/progress';
 import { buildMapMeshes, bridgeSegments } from './art/mapMeshes';
 import { buildTrees, buildLamps, buildGreenery } from './art/sceneryMeshes';
@@ -42,6 +42,8 @@ import { skyRaces } from './ui/skyRace';
 import { streetRaces } from './ui/streetRace';
 import { streetLife } from './ui/streetLife';
 import { onFoot } from './ui/onFoot';
+import { talking } from './ui/talk';
+import { Cycling } from './game/cycling';
 import { EYE } from './game/walker';
 import { activities, type Loan } from './ui/activities';
 import { JOB_KINDS, JOB_ICONS, type JobKind } from './game/jobs';
@@ -256,6 +258,8 @@ async function start() {
   const myInfo = (): MyInfo => {
     // On foot: newer games draw a person, older ones show a scooter.
     if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true };
+    // On a bicycle: older games show a scooter.
+    if (loan?.id === 'bicycle') return { nick, car: 'scooter', paint: loan.paint, bike: true };
     const spec = carById(progress.carId);
     if (loan) return { nick, car: loan.id, paint: loan.paint };
     return { nick, car: spec.id, paint: spec.colors[upgradesFor(progress, spec.id).paint] ?? 0 };
@@ -269,6 +273,10 @@ async function start() {
   // A job vehicle on loan (never saved: after a reload you have your own car).
   let loan: Loan | null = null;
   let borrowed = false; // the loan is a parked car you took
+  let talk: ReturnType<typeof talking> | null = null;
+  const cycling = new Cycling();
+  let built = { id: '', paint: 0 }; // what the player's vehicle is now
+  const onBicycle = () => built.id === 'bicycle';
   let cargo: THREE.Object3D | null = null; // getaway loot: where the animal usually sits
   function showRider() {
     rider?.removeFromParent();
@@ -286,13 +294,16 @@ async function start() {
     if (car) {
       const p = car.body.translation(), r = car.body.rotation();
       pose = { x: p.x, z: p.z, dx: 1 - 2 * (r.y * r.y + r.z * r.z), dz: 2 * (r.x * r.z - r.w * r.y) };
+      // A bicycle you swap for something else stays where it is.
+      if (onBicycle()) foot?.leaveBike(p.x, Math.max(0, p.y - groundOffset(car.wheelR)), p.z, Math.atan2(pose.dz, pose.dx), built.paint);
       car.dispose();
       rider?.removeFromParent(); // its materials are shared
       scene.remove(model.body, ...model.wheels);
       disposeCarModel(model);
     }
     car = new Car(world, upgradedStats(spec, up), spec.dims!);
-    model = buildCarModel(spec, loan?.paint ?? spec.colors[up.paint] ?? 0);
+    built = { id: spec.id, paint: loan?.paint ?? spec.colors[up.paint] ?? 0 };
+    model = buildCarModel(spec, built.paint);
     scene.add(model.body, ...model.wheels);
     if (pose) car.place(pose.x, pose.z, pose.dx, pose.dz);
     roofY = spec.dims!.height - groundOffset(spec.dims!.wheelR);
@@ -365,8 +376,9 @@ async function start() {
 
   // --- Pedestrians and cyclists ---
   const doors = new Doors(map, water);
+  const walkGraph = new RoadGraph(map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind));
   const people = new People(
-    new RoadGraph(map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind)),
+    walkGraph,
     new RoadGraph(map, false, (r) => !r.tunnel && ['cycleway', 'residential', 'living_street'].includes(r.kind), (r) => (r.kind === 'cycleway' ? 1 : 5)),
     (kind) => makePersonVisual(scene, kind),
     isTouch ? 18 : 40,
@@ -466,6 +478,7 @@ async function start() {
   const skyRace = skyRaces({
     scene, world, map, progress, car: () => car, save, flow, colliders: loopColliders,
     onStart: () => {
+      offBicycle();
       foot?.stop();
       jobs!.stop();
       streetRace?.stop();
@@ -480,6 +493,7 @@ async function start() {
   streetRace = streetRaces({
     scene, world, graph, progress, car: () => car, save, flow,
     onStart: () => {
+      offBicycle();
       foot?.stop();
       jobs!.stop();
       police.clear(true);
@@ -497,11 +511,13 @@ async function start() {
   // --- On foot (ui/onFoot.ts) ---
   foot = onFoot({
     scene, world, map, grid: scenery.grid, water, car: () => car, max: isTouch ? 3 : 6,
-    borrow: (id, paint, bay) => {
+    isBicycle: onBicycle,
+    borrow: (id, paint, bay, y = 0) => {
       loan = { id, paint };
       borrowed = true;
       buildPlayer();
-      car.place(bay.x, bay.z, bay.dx, bay.dz);
+      car.stopSinking();
+      car.place(bay.x, bay.z, bay.dx, bay.dz, y);
     },
     changed: () => {
       document.body.classList.toggle('on-foot', !!foot?.walker);
@@ -510,16 +526,34 @@ async function start() {
   });
   /** Your own car again: right where you are. */
   const callCar = () => {
+    talk?.close();
     loan = null;
     borrowed = false;
     const w = foot!.walker;
     foot!.stop();
     buildPlayer();
-    if (w) {
-      const r = nearestRoad(map, w.x, w.z, (r) => r.drivable && !r.tunnel);
+    const bp = car.body.translation();
+    if (w || bp.y < 3) {
+      const at = w ?? bp;
+      const r = nearestRoad(map, at.x, at.z, (r) => r.drivable && !r.tunnel);
       car.stopSinking();
       car.place(r.x, r.z, r.dirX, r.dirZ);
     }
+  };
+
+  // --- Talking to people and their favours (ui/talk.ts) ---
+  talk = talking({
+    scene, map, people, walkGraph, water, progress, save, flow,
+    walker: () => foot!.walker,
+    heroEmote: (name) => foot!.hero?.emote(name),
+    free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing(),
+    takeBike: (paint, x, z, heading) => foot!.ride(paint, { x, z, heading }),
+  });
+  foot.provide((w) => talk!.option(w));
+  /** Before a race or a chase: not on a bicycle. */
+  const offBicycle = () => {
+    talk!.cancel();
+    if (onBicycle()) callCar();
   };
 
   const askMission = (m: (typeof runner.missions)[number]) =>
@@ -659,7 +693,7 @@ async function start() {
         { label: t('build'), value: 'build' },
         ...(jobs!.active
           ? [{ label: t('jobStop'), value: 'stop' }]
-          : [{ label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
+          : [...(talk!.busy ? [{ label: t('favourStop'), value: 'nofavour' }] : []), { label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
         ...(foot!.walker || borrowed ? [{ label: t('callCar'), value: 'mycar' }] : []),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
@@ -726,7 +760,10 @@ async function start() {
           return t('earnStatus', { n: earned, p: per });
         });
         if (earned) toast(`🪙 +${earned}`, 1.5);
+      } else if (choice === 'nofavour') {
+        talk!.cancel();
       } else if (choice === 'chase') {
+        offBicycle();
         streetRace!.stop();
         police.startChase();
         toast(t('policeComing'), 2.5);
@@ -851,7 +888,7 @@ async function start() {
       acc += dt;
       const controls = jobs!.controls(streetRace!.controls(skyRace.controls(input.read())));
       const walking = !!foot!.walker;
-      throttleNow = walking ? 0 : controls.throttle;
+      throttleNow = walking || onBicycle() ? 0 : controls.throttle;
       const threats = walking
         ? [...traffic.units.map((u) => u.car)].map((c) => {
             const p = c.body.translation(), v = c.body.linvel();
@@ -862,7 +899,7 @@ async function start() {
       acc = Math.min(acc, world.timestep * 3);
       while (acc >= world.timestep) {
         if (car.sinking) car.updateSinking(world.timestep);
-        else car.update(walking ? STOP : controls, world.timestep);
+        else car.update(walking ? STOP : onBicycle() ? cycling.step(car, controls, foot!.shift, world.timestep, () => sound.bell()) : controls, world.timestep);
         foot!.step(world.timestep, controls, threats);
         police.step(world.timestep, car);
         jobs!.step(world.timestep);
@@ -994,7 +1031,7 @@ async function start() {
       {
         const q = car.body.rotation();
         const heading = w ? w.heading : Math.atan2(2 * (q.x * q.z - q.w * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
-        const bumping = w || car.sinking || cp.y > 3 ? 0 : car.speed;
+        const bumping = w || onBicycle() || car.sinking || cp.y > 3 ? 0 : car.speed; // a bicycle hurts nobody
         people.update(dt, here.x, here.z, bumping, heading);
         trees.update(dt, here.x, here.z, bumping);
         if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()]);
@@ -1003,7 +1040,7 @@ async function start() {
       // Stunt spots, things to smash, city events (only when nothing else is going on).
       {
         const v = w ? { x: Math.cos(w.heading) * w.speed, z: Math.sin(w.heading) * w.speed } : car.body.linvel();
-        life.update(dt, { x: here.x, y: here.y, z: here.z, vx: v.x, vz: v.z }, !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing());
+        life.update(dt, { x: here.x, y: here.y, z: here.z, vx: v.x, vz: v.z }, !busy && !talk!.busy && !jobs!.active && police.stars === 0 && !runner.active && !racing());
       }
 
       // Police: chase, escape or caught.
@@ -1041,13 +1078,16 @@ async function start() {
         refreshMarkers();
       }
       // One thing at a time: nothing new is offered during a mission, job, chase or race.
-      const free = !jobs!.active && police.stars === 0;
+      const free = !jobs!.active && police.stars === 0 && !talk!.busy;
+      talk!.update(dt, here.x, here.z, !w);
       skyRace.frame(busy || !free || !!w || !!runner.active || streetRace!.racing);
       streetRace!.frame(free && !w && !runner.active && !skyRace.racing && !busy && !car.sinking);
       jobs!.frame(dt, free && !w && !runner.active && !racing() && !busy && !car.sinking, !w && !runner.active && !racing() && police.stars === 0);
       // Out of the car only when standing still on the ground with nothing else going on.
-      foot!.frame(dt, here.x, here.z, free && !busy && !runner.active && !racing() && !car.sinking && car.grounded && Math.abs(car.speed) < 2 && cp.y < 3.5);
-      if (free && !w && !racing() && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
+      // Off a bicycle anywhere you have stopped; out of a car only on the ground with nothing else going on.
+      const still = !busy && !car.sinking && car.grounded && Math.abs(car.speed) < 2;
+      foot!.frame(dt, here.x, here.z, still && (onBicycle() ? !racing() : free && !runner.active && !racing() && cp.y < 3.5) || (still && talk!.busy && !racing() && cp.y < 3.5));
+      if (free && !w && !onBicycle() && !racing() && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
       }
@@ -1067,6 +1107,7 @@ async function start() {
 
     // Sync visuals.
     syncModel(model, car);
+    model.seated?.(!foot!.walker);
     eggs.update(now / 1000, progress.eggsFound);
     remotes.update3d(dt);
     if (room) {
@@ -1143,9 +1184,9 @@ async function start() {
       guide = null; // arrived
       refreshMarkers();
     }
-    const hud = jobs!.hud();
+    const hud = talk!.hud() ?? jobs!.hud();
     // In a street race the arrows on the road show the way.
-    const tg = streetRace!.racing ? null : (runner.target ?? jobs!.target ?? guide?.where ?? life.target());
+    const tg = streetRace!.racing ? null : (runner.target ?? jobs!.target ?? talk!.target ?? guide?.where ?? life.target());
     missionEl.classList.toggle('hidden', !runner.active && !hud);
     missionTitleEl.classList.toggle('job', !!hud);
     if (hud) {
@@ -1215,6 +1256,16 @@ async function start() {
     if (qs.get('event')) window.setTimeout(() => life.test(qs.get('event') as 'dog', car.body.translation().x, car.body.translation().z), 500); // ?event=icecream|ducks|dog|party
     if (qs.get('race')) streetRace!.test(Number(qs.get('race')) - 1); // ?race=1..4
     if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
+    if (qs.has('bike')) window.setTimeout(() => { // ?bike: straight onto a bicycle
+      const c = car.body.translation();
+      foot!.ride(BICYCLE.colors[1], { x: c.x, z: c.z, heading: 0 });
+    }, 300);
+    if (qs.has('talk')) window.setTimeout(() => { // ?talk: on foot beside someone with a favour
+      foot!.getOut();
+      const w = foot!.walker!;
+      const p = people.placeAt('walker', w.x + Math.cos(w.heading) * 2.5, w.z + Math.sin(w.heading) * 2.5, w.heading + Math.PI);
+      p.quest = true;
+    }, 300);
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
       progress.carId = qs.get('garage')!;
@@ -1235,7 +1286,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, input: () => input };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, input: () => input };
 }
 
 start().catch((err) => {

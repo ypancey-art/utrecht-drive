@@ -14,6 +14,7 @@ export interface CarModel {
   /** How far the visual wheels sit outside the physics wheel position (m). */
   mount?: THREE.Object3D; // where the egg or animal rides (bikes; cars: the roof)
   animate?(speed: number, steer: number): void; // bikes: lean, steer and turn the wheels
+  seated?(on: boolean): void; // bikes: with or without a rider
   wheelOutset: number;
   setPaint: (color: number) => void;
   setOpacity: (v: number) => void;

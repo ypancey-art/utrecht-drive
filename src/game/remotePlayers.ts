@@ -48,7 +48,7 @@ export class RemotePlayers {
 
   add(info: PlayerInfo) {
     this.remove(info.id);
-    const spec = carById(info.car);
+    const spec = carById(info.bike ? 'bicycle' : info.car);
     const model = buildCarModel(spec, info.paint);
     const d = spec.dims!;
     const tag = nameTag(info.name, playerColor(info.id));
@@ -165,7 +165,7 @@ export class RemotePlayers {
         continue;
       }
       const last = r.snaps[r.snaps.length - 1].pose;
-      const spec = carById(r.info.car), d = spec.dims!;
+      const spec = carById(r.info.bike ? 'bicycle' : r.info.car), d = spec.dims!;
       r.spin += (last[7] * dt) / d.wheelR;
       const q = r.model.body.quaternion, pos = r.model.body.position;
       const wx = d.wheelbase / 2, wz = d.track || d.width / 2 - 0.2;

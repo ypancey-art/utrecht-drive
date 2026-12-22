@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { distToViewer, shadowSwitch, PEOPLE_HIDE, PEOPLE_SHADOW } from './lod';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { PersonKind, PersonVisual } from '../game/people';
+import type { Emote, PersonKind, PersonVisual } from '../game/people';
 import { getLang } from '../i18n';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -36,6 +36,39 @@ export async function loadPeopleModels() {
   } catch (e) {
     console.warn('people models not loaded', e);
   }
+}
+
+/** Reactions drawn without clips: the whole body bobs and turns, and the arm bones are raised. */
+function emoter(figure: THREE.Object3D | null, body: THREE.Object3D) {
+  const arms = ['arm-left', 'arm-right'].map((n) => figure?.getObjectByName(n));
+  const rest = arms.map((a) => a?.quaternion.clone());
+  let on = false;
+  const base = body.scale.clone();
+  return (e: Emote | null | undefined) => {
+    if (on) {
+      arms.forEach((a, i) => a?.quaternion.copy(rest[i]!));
+      body.position.set(0, 0, 0);
+      body.rotation.set(0, 0, 0);
+      body.scale.copy(base);
+      on = false;
+    }
+    if (!e) return;
+    on = true;
+    const t = e.t, raise = (i: number, x: number, z = 0) => (arms[i]?.rotation.set(x, 0, z));
+    if (e.name === 'wave') raise(1, -0.3, 2.4 + Math.sin(t * 11) * 0.45);
+    else if (e.name === 'five') (raise(1, -2.4), (body.position.y = Math.max(0, Math.sin(t * 6)) * 0.18));
+    else if (e.name === 'dance') {
+      body.position.y = Math.abs(Math.sin(t * 7)) * 0.22;
+      body.rotation.y = Math.sin(t * 3.5) * 1.1;
+      raise(0, 0, -2.2 - Math.sin(t * 7) * 0.5);
+      raise(1, 0, 2.2 - Math.sin(t * 7) * 0.5);
+    } else if (e.name === 'laugh') {
+      body.position.y = Math.abs(Math.sin(t * 14)) * 0.07;
+      body.rotation.z = 0.18;
+    } else if (e.name === 'yes') body.position.y = Math.abs(Math.sin(t * 6)) * 0.3;
+    else if (e.name === 'throw') raise(1, -3 + Math.min(1, t * 3) * 2.2);
+    else if (e.name === 'duck') body.scale.y = base.y * 0.55;
+  };
 }
 
 const SKIN = [0xf1c7a5, 0xd9a07a, 0xa86b45, 0x6e4329, 0xe8b894];
@@ -209,12 +242,13 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   }
   dizzy.visible = false;
   root.add(dizzy);
+  const emote = emoter(figure, body);
   const HEAD = (kind === 'walker' ? 1.57 : 1.62) * s; // head height when standing
   const PIVOT = 0.9 * s; // tumble around the middle of the body
   scene.add(root);
   const shadows = shadowSwitch([root, bikeRoot]);
   return {
-    sync(x, z, heading, phase, fallen, flight, size = 1) {
+    sync(x, z, heading, phase, fallen, flight, size = 1, e = null) {
       // Far away: hidden, and no animation work (unless flying after a crash).
       const d = distToViewer(x, z);
       const show = d < PEOPLE_HIDE || !!flight;
@@ -262,6 +296,8 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
           legs[1].rotation.z = 0.6 - Math.sin(phase) * 0.45;
         }
       }
+      if (e && !flight) pose('idle', e.t / 2);
+      emote(flight ? null : e);
       dizzy.visible = !!flight && fallen > 0.6;
       if (dizzy.visible) {
         dizzy.position.set(HEAD * 0.95, 0.45, 0);
@@ -313,18 +349,26 @@ export function makeHero(scene: THREE.Scene) {
   const root = new THREE.Group();
   let figure: THREE.Object3D | null = null, mixer: THREE.AnimationMixer | null = null;
   let playing: THREE.AnimationAction | null = null;
+  let actFor = 2;
   const actions = new Map<string, THREE.AnimationAction>();
   if (kit) {
     figure = cloneSkinned(kit.figures[1 % kit.figures.length]);
     figure.rotation.y = Math.PI / 2;
     figure.scale.setScalar(1.75 / kit.height);
-    root.add(figure);
+    root.add(new THREE.Group().add(figure));
     mixer = new THREE.AnimationMixer(figure);
     for (const [name, clip] of kit.clips) actions.set(name, mixer.clipAction(clip));
   } else root.add(mesh(upperBody(0.85, 0xd94a3a, SKIN[0], HAIR[1])));
   scene.add(root);
+  const emote = emoter(figure, root.children[0]);
+  let act: Emote | null = null;
   return {
     root,
+    /** Play a reaction for a few seconds. */
+    emote(name: Emote['name'], seconds = 2.2) {
+      act = { name, t: 0 };
+      actFor = seconds;
+    },
     /** Feet at (x, y, z). */
     update(dt: number, x: number, y: number, z: number, heading: number, speed: number, airborne: boolean) {
       root.position.set(x, y, z);
@@ -336,7 +380,10 @@ export function makeHero(scene: THREE.Scene) {
         playing = next;
       }
       if (playing) playing.timeScale = !airborne && speed > 4 ? 1.9 : 1;
+      emote(null);
       mixer?.update(dt);
+      if (act && ((act.t += dt) > actFor || speed > 0.4)) act = null;
+      emote(act);
     },
     dispose() {
       mixer?.stopAllAction();
