@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const COLORS = { start: 0xffc917, target: 0x35d07f, done: 0x8a8f96 };
+const COLORS = { start: 0xffc917, target: 0x35d07f, done: 0x8a8f96, job: 0x3aa0ff, loot: 0xc65bff };
 
 /** A glowing beam with a ring on the ground: mission starts (yellow) and targets (green). */
 export function beam(kind: keyof typeof COLORS, radius = 12): THREE.Group {

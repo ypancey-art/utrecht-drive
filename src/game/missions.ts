@@ -72,7 +72,7 @@ export interface Mission {
 }
 
 /** Middle of the longest drivable way with this name (or the station). */
-function placePoint(map: MapData, place: Place): Pt | null {
+export function placePoint(map: MapData, place: Place): Pt | null {
   if (place === 'station') {
     const s = map.stations[0]?.p;
     if (!s) return null;

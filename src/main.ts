@@ -39,6 +39,8 @@ import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
 import { openGarage } from './ui/garage';
 import { openAlbum } from './ui/album';
 import { skyRaces } from './ui/skyRace';
+import { activities, type Loan } from './ui/activities';
+import { JOB_KINDS, JOB_ICONS, type JobKind } from './game/jobs';
 import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
 import { buildEggs, makeRider } from './art/eggMeshes';
 import { Minimap } from './ui/minimap';
@@ -248,6 +250,7 @@ async function start() {
   }
   const myInfo = (): MyInfo => {
     const spec = carById(progress.carId);
+    if (loan) return { nick, car: loan.id, paint: loan.paint };
     return { nick, car: spec.id, paint: spec.colors[upgradesFor(progress, spec.id).paint] ?? 0 };
   };
 
@@ -256,16 +259,20 @@ async function start() {
   let model!: CarModel;
   // What rides on the roof: the egg that is hatching, or else the chosen animal.
   let rider: THREE.Object3D | null = null, roofY = 1;
+  // A job vehicle on loan (never saved: after a reload you have your own car).
+  let loan: Loan | null = null;
   function showRider() {
     rider?.removeFromParent();
+    rider = null;
+    if (loan) return;
     rider = makeRider(hatching(progress)?.rarity ?? null, progress.rider);
     if (!rider) return;
     if (!model.mount) rider.position.set(-0.2, roofY, 0);
     (model.mount ?? model.body).add(rider);
   }
   const buildPlayer = () => {
-    const spec = carById(progress.carId);
-    const up = upgradesFor(progress, spec.id);
+    const spec = carById(loan?.id ?? progress.carId);
+    const up = loan ? { engine: 1, tires: 1, armour: 0, paint: 0 } : upgradesFor(progress, spec.id);
     let pose: { x: number; z: number; dx: number; dz: number } | null = null;
     if (car) {
       const p = car.body.translation(), r = car.body.rotation();
@@ -276,7 +283,7 @@ async function start() {
       disposeCarModel(model);
     }
     car = new Car(world, upgradedStats(spec, up), spec.dims!);
-    model = buildCarModel(spec, spec.colors[up.paint] ?? 0);
+    model = buildCarModel(spec, loan?.paint ?? spec.colors[up.paint] ?? 0);
     scene.add(model.body, ...model.wheels);
     if (pose) car.place(pose.x, pose.z, pose.dx, pose.dz);
     roofY = spec.dims!.height - groundOffset(spec.dims!.wheelR);
@@ -359,13 +366,14 @@ async function start() {
   const crashFx = makeCrashFx(scene);
   let shake = 0; // camera shake after hitting someone
   people.onHit = (strength, x, z) => {
-    police.addPersonHit();
+    if (!jobs?.active) police.addPersonHit(); // on the job the police leave you alone
     sound.crash(0.5 + strength * 0.5);
     crashFx.burst(x, z, strength);
     shake = Math.max(shake, 0.15 + strength * 0.35);
   };
 
   // --- Missions ---
+  let jobs: ReturnType<typeof activities> | null = null;
   const runner = new MissionRunner(buildMissions(map));
   const markers = new THREE.Group();
   scene.add(markers);
@@ -377,7 +385,7 @@ async function start() {
       b.position.set(tg[0], 0, tg[1]);
       markers.add(b);
     } else {
-      for (const m of runner.missions) {
+      for (const m of jobs?.active ? [] : runner.missions) {
         const b = beam(progress.missionsDone.includes(m.def.id) ? 'done' : 'start', REACH_RADIUS);
         b.position.set(m.start[0], 0, m.start[1]);
         markers.add(b);
@@ -405,10 +413,40 @@ async function start() {
     }
   };
 
+  // --- City jobs (ui/activities.ts) ---
+  jobs = activities({
+    scene, map, graph, world, progress, police, traffic, save, flow, car: () => car, model: () => model,
+    onStreet: (x, z) => scenery.grid.edgeDistance(x, z) < 1.5,
+    lend: (l) => {
+      const stuck = car.sinking > 0 || car.body.translation().y > 2;
+      loan = l;
+      buildPlayer();
+      if (stuck) spawn();
+    },
+    carVisual: (id, paint) => {
+      const m = buildCarModel(carById(id), paint);
+      scene.add(m.body, ...m.wheels);
+      return {
+        model: m,
+        sync: (c) => syncModel(m, c),
+        dispose: () => {
+          scene.remove(m.body, ...m.wheels);
+          disposeCarModel(m);
+        },
+      };
+    },
+    changed: () => {
+      guide = null;
+      refreshMarkers();
+    },
+    addSpot: (x, z, icon) => minimap.addSpot(x, z, icon),
+  });
+
   // --- Sky tracks (ui/skyRace.ts) ---
   const skyRace = skyRaces({
     scene, world, map, progress, car: () => car, save, flow, colliders: loopColliders,
     onStart: () => {
+      jobs!.stop();
       police.clear(true);
       guide = null;
       refreshMarkers();
@@ -550,10 +588,26 @@ async function start() {
         { label: t('changeGrade'), value: 'grade' },
         { label: t('earnCoins'), value: 'earn' },
         { label: t('build'), value: 'build' },
-        { label: t('startChase'), value: 'chase' },
+        ...(jobs!.active
+          ? [{ label: t('jobStop'), value: 'stop' }]
+          : [{ label: t('jobs'), value: 'jobs' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
-      if (choice === 'garage') {
+      // The garage and a chase end the job first: your own car comes back.
+      if (choice === 'garage' || choice === 'chase') jobs!.stop();
+      if (choice === 'stop') {
+        // After this screen has closed, so the shift summary can open.
+        setTimeout(() => jobs!.finish());
+      } else if (choice === 'jobs') {
+        const kind = await dialog<JobKind | null>(t('jobs'), t('jobsBody'), [
+          ...jobs!.jobList().map((j) => ({ label: `${JOB_ICONS[j.kind]} ${t(`job_${j.kind}`)} · ${Math.round(j.dist)} m`, value: j.kind })),
+          { label: t('notNow'), value: null },
+        ]);
+        if (kind) {
+          guide = { where: jobs!.jobList().find((j) => j.kind === kind)!.at.p };
+          refreshMarkers();
+        }
+      } else if (choice === 'garage') {
         await openGarage(progress, progress.grade, () => {
           save();
           buildPlayer();
@@ -648,6 +702,7 @@ async function start() {
   const stunt = (key: Parameters<typeof t>[0], pts: number, list = '', big = false) => {
     progress.points += pts;
     save();
+    jobs!.stunt();
     sound.coin();
     if (big) window.setTimeout(() => sound.coin(), 140);
     stuntEl.textContent = t(key, { p: pts, list });
@@ -710,7 +765,7 @@ async function start() {
 
     if (!paused) {
       acc += dt;
-      const controls = skyRace.controls(input.read());
+      const controls = jobs!.controls(skyRace.controls(input.read()));
       throttleNow = controls.throttle;
       // At most 3 physics steps per frame: on a slow frame, drop time instead of piling up work.
       acc = Math.min(acc, world.timestep * 3);
@@ -718,7 +773,8 @@ async function start() {
         if (car.sinking) car.updateSinking(world.timestep);
         else car.update(controls, world.timestep);
         police.step(world.timestep, car);
-        traffic.step(world.timestep, car, police.units.map((u) => u.car));
+        jobs!.step(world.timestep);
+        traffic.step(world.timestep, car, [...police.units.map((u) => u.car), ...jobs!.cars()]);
         remotes.step(world.timestep);
         world.step(events);
         skyRace.step(world.timestep);
@@ -835,13 +891,13 @@ async function start() {
         }
       }
 
-      traffic.update(dt, car, police.units.map((u) => u.car));
+      traffic.update(dt, car, [...police.units.map((u) => u.car), ...jobs!.cars()]);
       {
         const q = car.body.rotation();
         const hx = 1 - 2 * (q.y * q.y + q.z * q.z), hz = 2 * (q.x * q.z - q.w * q.y);
         people.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed, Math.atan2(hz, hx));
         trees.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed);
-        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), remotes.dots());
+        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), [...remotes.dots(), ...jobs!.dots()]);
       }
 
       // Police: chase, escape or caught.
@@ -876,8 +932,11 @@ async function start() {
         toast(t('failed'));
         refreshMarkers();
       }
-      skyRace.frame(busy);
-      if (!skyRace.racing && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
+      // One thing at a time: nothing new is offered during a mission, job, chase or race.
+      const free = !jobs!.active && police.stars === 0;
+      skyRace.frame(busy || !free || !!runner.active);
+      jobs!.frame(dt, free && !runner.active && !skyRace.racing && !busy && !car.sinking, !runner.active && !skyRace.racing && police.stars === 0);
+      if (free && !skyRace.racing && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
       }
@@ -892,7 +951,7 @@ async function start() {
         const c = u.car.body.translation();
         nearest = Math.min(nearest, Math.hypot(c.x - pp.x, c.z - pp.z));
       }
-      sound.updateSiren(paused ? Infinity : nearest);
+      sound.updateSiren(paused ? Infinity : Math.min(nearest, jobs!.siren()));
     }
 
     // Sync visuals.
@@ -951,6 +1010,7 @@ async function start() {
     sky.position.copy(camera.position);
     markers.children.forEach((b) => (b.children[1].rotation.y += dt));
 
+
     // HUD.
     speedEl.textContent = String(Math.round(Math.abs(car.speed) * 3.6));
     streetTimer -= dt;
@@ -968,8 +1028,15 @@ async function start() {
       guide = null; // arrived
       refreshMarkers();
     }
-    const tg = runner.target ?? guide?.where ?? null;
-    missionEl.classList.toggle('hidden', !runner.active);
+    const hud = jobs!.hud();
+    const tg = runner.target ?? jobs!.target ?? guide?.where ?? null;
+    missionEl.classList.toggle('hidden', !runner.active && !hud);
+    missionTitleEl.classList.toggle('job', !!hud);
+    if (hud) {
+      missionTitleEl.textContent = hud.title;
+      missionTimerEl.textContent = hud.timer;
+      missionTimerEl.classList.toggle('low', hud.low);
+    }
     arrowEl.classList.toggle('hidden', !tg);
     if (tg) {
       if (runner.active) {
@@ -1026,6 +1093,8 @@ async function start() {
       for (let i = 0; i < 6; i++) people.placeAt(i % 2 ? 'cyclist' : 'walker', c.x + fx * (8 + i * 2) - fz * (i - 2.5) * 1.6, c.z + fz * (8 + i * 2) + fx * (i - 2.5) * 1.6, i * 1.1);
     }
     if (qs.get('wanted')) police.addCrash(STAR_LEVELS[Math.min(2, Number(qs.get('wanted')) - 1)]);
+    const qJob = qs.get('job') as JobKind; // ?job=taxi|ambulance|fire|police
+    if (JOB_KINDS.includes(qJob)) jobs!.test(qJob);
     if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
@@ -1047,7 +1116,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs };
 }
 
 start().catch((err) => {
