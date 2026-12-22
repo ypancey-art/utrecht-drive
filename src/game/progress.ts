@@ -1,4 +1,5 @@
 import type { CarUpgrades } from './cars';
+import { ANIMALS, EGGS, type AnimalId } from './eggs';
 
 export type Grade = 'g3' | 'g4' | 'g5' | 'g6' | 'g7' | 'g8' | 'vo1' | 'vo3';
 export const GRADES: Grade[] = ['g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'vo1', 'vo3'];
@@ -13,11 +14,16 @@ export interface Progress {
   points: number; // ⚡ stunt points, earned by driving (speed, jumps, loops)
   topSpeed: number; // km/h record
   built: string[]; // things built in the city (ramp groups, loops, tracks)
+  eggsFound: number[]; // egg ids, in the order found (= the order they hatch)
+  eggsHatched: number; // how many of those have hatched
+  hatchMetres: number; // driven so far for the next one
+  animals: Partial<Record<AnimalId, number>>; // how many of each
+  rider: AnimalId | null; // the animal on the roof
 }
 
 const KEY = 'utrecht-drive-progress';
 const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper'];
-const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [] });
+const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null });
 
 /** Saved in this browser only (profiles come later). */
 export function loadProgress(): Progress {
@@ -48,7 +54,18 @@ export function clean(raw: unknown): Progress {
       upgrades[id] = { engine: level(u.engine), tires: level(u.tires), armour: level(u.armour), paint: Number.isInteger(u.paint) && u.paint! >= 0 && u.paint! < 20 ? u.paint! : 0 };
     }
   }
+  const eggsFound = Array.isArray(p.eggsFound) ? [...new Set(p.eggsFound.filter((i): i is number => Number.isInteger(i) && !!EGGS[i as number]))] : [];
+  const animals: Progress['animals'] = {};
+  const saved = (p.animals && typeof p.animals === 'object' ? p.animals : {}) as Record<string, unknown>;
+  for (const id of ANIMALS) if (num(saved[id])) animals[id] = num(saved[id]);
+  // Never more hatched than there are animals: an egg whose animal got lost hatches again.
+  const eggsHatched = Math.min(num(p.eggsHatched), eggsFound.length, Object.values(animals).reduce((a, b) => a + b, 0));
   return {
+    eggsFound,
+    eggsHatched,
+    hatchMetres: eggsHatched < eggsFound.length ? num(p.hatchMetres) : 0,
+    animals,
+    rider: ANIMALS.includes(p.rider as AnimalId) && animals[p.rider as AnimalId] ? (p.rider as AnimalId) : null,
     grade: GRADES.includes(p.grade as Grade) ? (p.grade as Grade) : null,
     coins: num(p.coins),
     carId,

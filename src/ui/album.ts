@@ -1,0 +1,63 @@
+import * as THREE from 'three';
+import { t } from '../i18n';
+import { ANIMALS, EGGS, type AnimalId } from '../game/eggs';
+import type { Progress } from '../game/progress';
+import { makeAnimal } from '../art/eggMeshes';
+import { h, button, modal } from './ui';
+
+let pictures: Record<string, string> | null = null;
+/** A picture of each animal, drawn once. */
+function drawAnimals() {
+  if (pictures) return pictures;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setSize(176, 176);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2));
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+  camera.position.set(2.6, 1.5, 2.6);
+  camera.lookAt(0, 0.7, 0);
+  pictures = {};
+  for (const id of ANIMALS) {
+    const animal = makeAnimal(id);
+    scene.add(animal);
+    renderer.render(scene, camera);
+    pictures[id] = renderer.domElement.toDataURL();
+    scene.remove(animal);
+  }
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return pictures;
+}
+
+/** 12 animals: silhouettes until hatched; tap one you have to take it along. */
+export function openAlbum(p: Progress, onChange: () => void): Promise<void> {
+  return new Promise((resolve) => {
+    const pics = drawAnimals();
+    const slots = new Map<AnimalId, HTMLButtonElement>();
+    const grid = h('div', { class: 'album' });
+    const select = () => slots.forEach((b, id) => b.classList.toggle('primary', p.rider === id));
+    for (const id of ANIMALS) {
+      const n = p.animals[id] ?? 0;
+      const b = button('', () => {
+        p.rider = id;
+        select();
+        onChange();
+      });
+      b.append(h('img', { src: pics[id], alt: '', class: n ? '' : 'missing' }), n ? t(`animal_${id}`) + (n > 1 ? ` ×${n}` : '') : '?');
+      b.disabled = !n;
+      slots.set(id, b);
+      grid.append(b);
+    }
+    select();
+    const close = modal(
+      h('h2', {}, t('album')),
+      h('p', {}, t('eggsFound', { n: p.eggsFound.length, total: EGGS.length })),
+      h('p', { class: 'muted' }, t('albumHint')),
+      grid,
+      h('div', { class: 'row' }, button(t('close_album'), () => {
+        close();
+        resolve();
+      }, 'primary')),
+    );
+  });
+}

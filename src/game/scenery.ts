@@ -113,7 +113,7 @@ class BuildingGrid {
   }
 }
 
-function pointInPolygon(x: number, z: number, pts: Pt[]) {
+export function pointInPolygon(x: number, z: number, pts: Pt[]) {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [xi, zi] = pts[i], [xj, zj] = pts[j];
