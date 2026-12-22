@@ -32,7 +32,7 @@ export async function buildWorld(map: MapData = loadMapData()) {
   water.setBridges(decks);
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
-  buildMapPhysics(world, map, scenery.trees, decks, dyke);
+  buildMapPhysics(world, map, scenery.trees, dyke);
   addHedgePhysics(world, map.hedges ?? []);
   addRampPhysics(world, (map.ramps ?? []).flatMap(rampHulls));
   addLoopPhysics(world, map.loops ?? []);

@@ -195,7 +195,7 @@ async function start() {
   const events = new RAPIER.EventQueue(true);
   water.setBridges(decks);
   mark('bridges');
-  buildMapPhysics(world, map, scenery.trees, decks, dyke, play);
+  buildMapPhysics(world, map, scenery.trees, dyke, play);
   addHedgePhysics(world, map.hedges ?? []);
   addRampPhysics(world, freeRamps.flatMap(rampHulls));
   const loopColliders = addLoopPhysics(world, freeLoops);

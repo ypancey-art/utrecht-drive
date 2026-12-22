@@ -246,7 +246,7 @@ export function bridgeSegments(map: MapData, water: WaterMap, grid: RoadGrid) {
       const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(x - ax - dx * t, z - az - dz * t) < hw && !self.pts.some((p) => p[0] === ax && p[1] === az);
     });
-  const segs: { ax: number; az: number; bx: number; bz: number; width: number; culvert?: boolean; rails: [boolean, boolean]; drivable: boolean; cycle?: boolean }[] = [];
+  const segs: { ax: number; az: number; bx: number; bz: number; width: number; culvert?: boolean; drivable: boolean; cycle?: boolean }[] = [];
   for (const r of map.roads) {
     if (r.tunnel) continue;
     for (let i = 0; i < r.pts.length - 1; i++) {
@@ -257,20 +257,14 @@ export function bridgeSegments(map: MapData, water: WaterMap, grid: RoadGrid) {
         const x1 = ax + ((bx - ax) * (k + 1)) / n, z1 = az + ((bz - az) * (k + 1)) / n;
         const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
         // A tagged bridge only counts near water: in the game, a bridge over another street sits at
-        // street level, so its railings would stand across that street.
+        // street level, so its deck would lie across that street.
         const ux = (bx - ax) / (Math.hypot(bx - ax, bz - az) || 1), uz = (bz - az) / (Math.hypot(bx - ax, bz - az) || 1);
         const nearWater = () => [-12, -6, 6, 12].some((d) => water.contains(mx + ux * d, mz + uz * d));
         if ((water.contains(mx, mz) || (r.bridge && nearWater())) && !(!r.drivable && overStreet(r, mx, mz))) {
-          // Crossing only a narrow ditch: a culvert (flush, no railings).
+          // Crossing only a narrow ditch: a culvert (flush).
           const culvert = !r.bridge && !water.inBigWater(mx, mz);
           const width = r.width + (culvert ? 1 : BRIDGE_EXTRA);
-          // Railings only on real bridges (paths: only when tagged), never standing on another road.
-          const len = Math.hypot(x1 - x0, z1 - z0) || 1, nx = (-(z1 - z0) / len) * (width / 2), nz = ((x1 - x0) / len) * (width / 2);
-          const wantRails = !culvert && (r.drivable || !!r.bridge);
-          // Check along the whole railing piece, so it never blocks a path or street joining the bridge.
-          const free = (s: number) => [0, 0.5, 1].every((t) => grid.edgeDistance(x0 + (x1 - x0) * t + s * nx, z0 + (z1 - z0) * t + s * nz) > -0.3);
-          const rails: [boolean, boolean] = [wantRails && free(1), wantRails && free(-1)];
-          segs.push({ ax: x0, az: z0, bx: x1, bz: z1, width, culvert, rails, drivable: r.drivable, cycle: r.kind === 'cycleway' });
+          segs.push({ ax: x0, az: z0, bx: x1, bz: z1, width, culvert, drivable: r.drivable, cycle: r.kind === 'cycleway' });
         }
       }
     }
@@ -295,24 +289,15 @@ function bridges(segs: ReturnType<typeof bridgeSegments>): THREE.Group {
     g.add(m);
   }
   const sides: [number, number, number, number][] = [];
-  const railed: [number, number, number, number][] = [];
   for (const s of segs) {
     const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
     const nx = (-(s.bz - s.az) / len) * (s.width / 2), nz = ((s.bx - s.ax) / len) * (s.width / 2);
     const pair: [number, number, number, number][] = [[s.ax + nx, s.az + nz, s.bx + nx, s.bz + nz], [s.ax - nx, s.az - nz, s.bx - nx, s.bz - nz]];
     sides.push(...pair);
-    if (s.rails[0]) railed.push(pair[0]);
-    if (s.rails[1]) railed.push(pair[1]);
   }
   const mat = new THREE.MeshLambertMaterial({ color: palette.bridgeSide, side: THREE.DoubleSide });
   const side = walls(sides, BED_Y + 0.4, 0.04);
   if (side) g.add(new THREE.Mesh(side, mat));
-  const rail = walls(railed, 0.04, 1.0);
-  if (rail) {
-    const rm = new THREE.Mesh(rail, new THREE.MeshLambertMaterial({ color: palette.railing, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
-    rm.castShadow = true;
-    g.add(rm);
-  }
   return g;
 }
 
