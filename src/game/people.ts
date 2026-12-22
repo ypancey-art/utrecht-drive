@@ -1,5 +1,6 @@
 // Pedestrians and cyclists on the real footpaths and cycle paths. They walk or ride routes
-// around the player and disappear far away. A car that hits one sends them flying, cartoon
+// around the player and disappear far away. Walkers come out of buildings and go in again;
+// nobody appears or vanishes where the player can see it happen. A car that hits one sends them flying, cartoon
 // style: they tumble through the air, bounce, lie dizzy for a moment and get back up (it is a
 // kids' game), but it counts as an accident. A cyclist's bike flies off on its own.
 import type { RoadGraph } from './roadGraph';
@@ -16,7 +17,7 @@ export interface Flight {
 
 export interface PersonVisual {
   /** x, z, heading (radians, 0 = +x), walk phase, fallen 0..1, flying (when in the air or crashed) */
-  sync: (x: number, z: number, heading: number, phase: number, fallen: number, flight?: Flight | null) => void;
+  sync: (x: number, z: number, heading: number, phase: number, fallen: number, flight?: Flight | null, size?: number) => void;
   dispose: () => void;
 }
 
@@ -42,6 +43,8 @@ interface Person {
     bike?: { x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number; spinV: number; heading: number; rest?: boolean };
   };
   visual: PersonVisual;
+  leaving?: boolean; // walking away from the wall they came out of
+  home?: boolean; // walking to a wall to go in
 }
 
 const G = 14; // a bit more than real gravity: snappier, cartoonier arcs
@@ -49,17 +52,25 @@ const G = 14; // a bit more than real gravity: snappier, cartoonier arcs
 const WALK = 1.35, RIDE = 4.6; // m/s
 const HIT_RANGE = 1.6;
 
+/** Can the player not see this spot appear: beyond where people are drawn, or behind the car. */
+export function unseen(x: number, z: number, px: number, pz: number, heading: number) {
+  const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
+  return d > 90 || (d > 30 && dx * Math.cos(heading) + dz * Math.sin(heading) < -0.5 * d);
+}
+
 export class People {
   list: Person[] = [];
   private spawnTimer = 0;
   private walkGraph: RoadGraph;
   private bikeGraph: RoadGraph;
   private makeVisual: (kind: PersonKind) => PersonVisual;
+  private door: (x: number, z: number) => Pt | null;
   max: number;
   /** Called when the player hits someone (strength 0..1, where it happened). */
   onHit: (strength: number, x: number, z: number) => void = () => {};
 
-  constructor(walkGraph: RoadGraph, bikeGraph: RoadGraph, makeVisual: (kind: PersonKind) => PersonVisual, max = 40) {
+  constructor(walkGraph: RoadGraph, bikeGraph: RoadGraph, makeVisual: (kind: PersonKind) => PersonVisual, max = 40, door: (x: number, z: number) => Pt | null = () => null) {
+    this.door = door;
     this.walkGraph = walkGraph;
     this.bikeGraph = bikeGraph;
     this.makeVisual = makeVisual;
@@ -70,10 +81,11 @@ export class People {
     this.spawnTimer -= dt;
     if (this.list.length < this.max && this.spawnTimer <= 0) {
       this.spawnTimer = 0.15;
-      this.spawn(px, pz, Math.random() < 0.35 ? 'cyclist' : 'walker');
+      this.spawn(px, pz, carHeading, Math.random() < 0.35 ? 'cyclist' : 'walker');
     }
     for (const p of [...this.list]) {
-      if (Math.hypot(p.x - px, p.z - pz) > 190) {
+      // Far away (they are not drawn there), or gone in through a wall.
+      if (Math.hypot(p.x - px, p.z - pz) > 190 || (p.home && !p.path.length)) {
         this.remove(p);
         continue;
       }
@@ -90,7 +102,7 @@ export class People {
       // Lying down after landing; standing up again in the last half second.
       const fallen = c ? (c.landed ? Math.min(1, p.down * 2) : 0) : 0;
       p.visual.sync(p.x, p.z, c ? p.fallDir : p.heading, p.phase, fallen,
-        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null);
+        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p));
     }
   }
 
@@ -111,6 +123,8 @@ export class People {
       };
     }
     p.down = 3.2;
+    if (p.home) p.path = []; // knocked off the way to the door: look again from where they land
+    p.home = p.leaving = false;
     this.onHit(Math.min(1, s / 15), p.x, p.z);
   }
 
@@ -183,32 +197,56 @@ export class People {
     this.list.splice(this.list.indexOf(p), 1);
   }
 
-  private spawn(px: number, pz: number, kind: PersonKind) {
-    const g = kind === 'cyclist' ? this.bikeGraph : this.walkGraph;
-    if (!g.pts.length) return;
+  /** Small right at the wall they step out of or into, so they don't just blink on or off. */
+  private size(p: Person) {
+    const wall = p.leaving ? p.from : p.home ? p.path[0] : null;
+    return wall ? Math.min(1, 0.15 + Math.hypot(p.lx - wall[0], p.lz - wall[1])) : 1;
+  }
+
+  private spawn(px: number, pz: number, heading0: number, kind: PersonKind) {
     const bike = kind === 'cyclist';
-    const n = g.randomNodeNear(px, pz, 15, 140, bike);
+    const g = bike ? this.bikeGraph : this.walkGraph;
+    if (!g.pts.length) return;
+    // Walkers step out of a building; otherwise (and cyclists always) start out of sight.
+    let n = -1, door: Pt | null = null;
+    for (let tries = 0; tries < 8 && n < 0; tries++) {
+      const i = g.randomNodeNear(px, pz, 15, 140, bike);
+      if (i < 0) continue;
+      const [x, z] = g.pts[i];
+      door = bike ? null : this.door(x, z);
+      // (3 m to spare: they start walking while the car drives on.)
+      if (door || unseen(x + Math.cos(heading0) * 3, z + Math.sin(heading0) * 3, px, pz, heading0)) n = i;
+    }
     if (n < 0) return;
-    const goal = g.randomNodeNear(g.pts[n][0], g.pts[n][1], 80, 300, bike);
-    const path = g.route(n, goal);
+    const goal = g.randomNodeNear(g.pts[n][0], g.pts[n][1], bike ? 80 : 30, bike ? 300 : 120, bike); // walkers: short trips
+    let path = g.route(n, goal);
     if (path.length < 2) return;
+    if (door) path = [door, ...path];
     const [x, z] = path[0];
     const heading = Math.atan2(path[1][1] - z, path[1][0] - x);
     this.list.push({
       kind, x, z, heading, path: path.slice(1), from: path[0], lx: x, lz: z,
-      speed: (kind === 'cyclist' ? RIDE : WALK) * (0.8 + Math.random() * 0.4),
-      phase: Math.random() * 10, side: kind === 'cyclist' ? 0.7 : 0.4 + Math.random() * 0.5,
-      down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind),
+      speed: (bike ? RIDE : WALK) * (0.8 + Math.random() * 0.4),
+      phase: Math.random() * 10, side: bike ? 0.7 : 0.4 + Math.random() * 0.5,
+      down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind), leaving: !!door,
     });
   }
 
   private walk(p: Person, dt: number) {
     if (!p.path.length) {
-      // Arrived: pick a new destination from here.
+      // Arrived: walkers go into a building if there is one close by.
+      const door = p.kind === 'walker' ? this.door(p.lx, p.lz) : null;
+      if (door) {
+        p.from = [p.lx, p.lz];
+        p.path = [door];
+        p.home = true;
+        return;
+      }
+      // No wall here: pick a new destination from here.
       const g = p.kind === 'cyclist' ? this.bikeGraph : this.walkGraph;
       const n = g.nearest(p.lx, p.lz);
       if (n < 0) return;
-      const path = g.route(n, g.randomNodeNear(p.lx, p.lz, 80, 300, p.kind === 'cyclist'));
+      const path = g.route(n, g.randomNodeNear(p.lx, p.lz, p.kind === 'cyclist' ? 80 : 30, p.kind === 'cyclist' ? 300 : 120, p.kind === 'cyclist'));
       if (path.length < 2) return;
       p.from = [p.lx, p.lz];
       p.path = path.slice(1);
@@ -223,6 +261,7 @@ export class People {
         p.lx = tx;
         p.lz = tz;
         p.from = p.path.shift()!;
+        p.leaving = false;
       } else {
         p.lx += ((tx - p.lx) / d) * step;
         p.lz += ((tz - p.lz) / d) * step;
@@ -232,7 +271,8 @@ export class People {
     // Keep right of the line, and ease the shown position/heading so corners look smooth.
     const to = p.path[0] ?? [p.lx + Math.cos(p.heading), p.lz + Math.sin(p.heading)];
     const sx = to[0] - p.from[0], sz = to[1] - p.from[1], sl = Math.hypot(sx, sz) || 1;
-    const wx = p.lx - (sz / sl) * p.side, wz = p.lz + (sx / sl) * p.side;
+    const side = p.leaving || p.home ? 0 : p.side; // straight to or from the wall
+    const wx = p.lx - (sz / sl) * side, wz = p.lz + (sx / sl) * side;
     const k = Math.min(1, dt * 5);
     const mx = (wx - p.x) * k, mz = (wz - p.z) * k;
     p.x += mx;

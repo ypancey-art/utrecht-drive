@@ -22,6 +22,7 @@ import { sound } from './audio/sound';
 import { tileStatic } from './art/tiles';
 import { applyStreetLooks } from './game/streetLooks';
 import { People } from './game/people';
+import { Doors } from './game/doors';
 import { makePersonVisual, makeCrashFx, loadPeopleModels } from './art/peopleMeshes';
 import { Traffic } from './game/traffic';
 import { buildMissions, MissionRunner, MISSION_SIZE, REACH_RADIUS } from './game/missions';
@@ -346,11 +347,13 @@ async function start() {
   }, isTouch ? 8 : 14);
 
   // --- Pedestrians and cyclists ---
+  const doors = new Doors(map, water);
   const people = new People(
     new RoadGraph(map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind)),
     new RoadGraph(map, false, (r) => !r.tunnel && ['cycleway', 'residential', 'living_street'].includes(r.kind), (r) => (r.kind === 'cycleway' ? 1 : 5)),
     (kind) => makePersonVisual(scene, kind),
     isTouch ? 18 : 40,
+    (x, z) => doors.near(x, z),
   );
   const crashFx = makeCrashFx(scene);
   let shake = 0; // camera shake after hitting someone

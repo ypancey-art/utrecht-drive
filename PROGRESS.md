@@ -205,3 +205,6 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 ## Scooter and motorbike; hypercar fix (2026-12-22)
 - `scooter` (150 coins) and `motorbike` (700): same car physics with four wheel contacts set wide and long (much bigger than the visible bike), drawn in code (`src/art/bikeModel.ts`), leaning is visual only; not in traffic; egg/animal rides behind the rider. Both do all loops, tracks and free ramps, except the scooter on the roof kicker at -640,-176
 - Hypercar was undrivable: front wheels lifted under power (no steering), flipped at speed. Pull per wheel capped (`MAX_PULL` in car.ts), steering eases off above 30 m/s, top speed 52. Guarded by `tests/handling.test.ts`
+
+## People come out of buildings (2026-12-22)
+- Popping was from new people being placed on any path node 15-140 m around the car. Now walkers step out of a building wall (`src/game/doors.ts`, found lazily) and go in again after a short trip; where there is no wall, and for all cyclists, spawning is only behind the car or beyond view. `tests/people.test.ts`

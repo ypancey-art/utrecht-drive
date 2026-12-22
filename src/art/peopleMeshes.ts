@@ -214,7 +214,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   scene.add(root);
   const shadows = shadowSwitch([root, bikeRoot]);
   return {
-    sync(x, z, heading, phase, fallen, flight) {
+    sync(x, z, heading, phase, fallen, flight, size = 1) {
       // Far away: hidden, and no animation work (unless flying after a crash).
       const d = distToViewer(x, z);
       const show = d < PEOPLE_HIDE || !!flight;
@@ -224,6 +224,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
       shadows(d < PEOPLE_SHADOW);
       root.position.set(x, 0, z);
       root.rotation.y = -heading;
+      root.scale.setScalar(size);
       const flying = !!flight && fallen === 0 && (flight.y > 0 || flight.spin !== 0);
       if (flying) {
         tilt.position.y = flight.y + PIVOT;
