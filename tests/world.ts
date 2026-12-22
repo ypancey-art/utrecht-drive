@@ -53,7 +53,7 @@ export const rampRunUp = (r: Ramp) => r.len / 2 + (r.kind === 'water' ? 38 : r.k
  * message, or '' if the ramp works with this car. 'land' ramps are driven from their take-off
  * ('gap') ramp. Shared by tests/world.test.ts and the placement scripts.
  */
-export function driveRamp({ world, water, scenery }: Pick<World, 'world' | 'water' | 'scenery'>, r: Ramp, carId: string): string {
+export function driveRamp({ world, water, scenery }: Pick<World, 'world' | 'water' | 'scenery'>, r: Ramp, carId: string, onStep?: (p: { x: number; y: number; z: number }) => void): string {
   if (r.kind === 'land') return '';
   const spec = CARS.find((c) => c.id === carId)!;
   const ux = Math.cos(r.yaw), uz = Math.sin(r.yaw);
@@ -71,6 +71,7 @@ export function driveRamp({ world, water, scenery }: Pick<World, 'world' | 'wate
     const ang = Math.atan2(fx * uz - fz * ux, fx * ux + fz * uz) - side * 0.15;
     car.update({ throttle: 1, steer: Math.max(-1, Math.min(1, ang * 3)), handbrake: false }, world.timestep);
     world.step();
+    onStep?.(car.body.translation());
     maxY = Math.max(maxY, p.y);
     if (!car.grounded) air += world.timestep;
     if (r.kind === 'kick' && car.grounded && !car.flipped && p.y > r.roofH! + 0.3) {

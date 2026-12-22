@@ -196,3 +196,8 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - Search rules: streets need 4.8 m headroom, cycle paths 2.4 m (footpaths may be crossed low: walkers have no physics), 0.6 m over any roof (3D BAG max height), never on the railway, keep-out round ramps (incl. run-up; fine above 9 m), loops (incl. their 55 m run-up) and other tracks. Loop posts never on streets/paths.
 - Tests: `driveTrack` in tests/world.ts (shared with the script) drives every track with the compact at full throttle and the sport with `ease` (no gas above the speed the next 120 m of bends allow; at full throttle the 46 m/s sport cannot take the tighter new bends, nor Spoorlus). Strict: no dropping off, no rolling over outside loops, over the top of every loop. Steering look-ahead is now ≥ 9 m / 0.35 s. Loop lead-in posts only when the loop is up in the air (ground loops in tracks gave negative-height posts).
 - Not done: a banked corkscrew ("Kurkentrekker", template in the script): no place left where both cars survive it. Only one roof track fits (Overvecht slabs stand in tight rows; most routes off a roof hit the next slab or a street at low height).
+
+## Egg hunt, first version (2026-12-22)
+- 30 eggs at fixed places (`src/game/eggs.ts`: 18 on streets, 8 at playgrounds/parks, 4 rare in the flight of free roof/jump ramps; egg id = list index, only add at the end). One egg at a time hatches on the car roof by driving (1/2/3 km, a flip = +300 m); 12 cosmetic animals (`src/art/eggMeshes.ts`), album in the menu (`src/ui/album.ts`), saved in progress
+- Tests: `tests/eggs.test.ts` (rare eggs are test-driven with every car)
+- Not done: other players don't see your animal; no minimap marks; eggs don't come back once found

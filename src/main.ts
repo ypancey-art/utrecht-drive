@@ -9,7 +9,7 @@ import { buildCatalogue, type BuildItem } from './game/builder';
 import { openBuilder } from './ui/builder';
 import { buildRamps, rampHulls } from './art/rampMeshes';
 import { buildEdgeWall } from './art/edgeWall';
-import { Car } from './game/car';
+import { Car, groundOffset } from './game/car';
 import { Input } from './game/input';
 import { placeScenery } from './game/scenery';
 import { WaterMap } from './game/water';
@@ -36,6 +36,9 @@ import { palette } from './art/palette';
 import { t, getLang, setLang, onLangChange } from './i18n';
 import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
 import { openGarage } from './ui/garage';
+import { openAlbum } from './ui/album';
+import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
+import { buildEggs, makeRider } from './art/eggMeshes';
 import { Minimap } from './ui/minimap';
 import { Room, type PlayerInfo, type MyInfo } from './net/room';
 import { RemotePlayers, playerColor } from './game/remotePlayers';
@@ -248,6 +251,15 @@ async function start() {
   // --- Player car (rebuilt when changing car or upgrades in the garage) ---
   let car!: Car;
   let model!: CarModel;
+  // What rides on the roof: the egg that is hatching, or else the chosen animal.
+  let rider: THREE.Object3D | null = null, roofY = 1;
+  function showRider() {
+    if (rider) model.body.remove(rider);
+    rider = makeRider(hatching(progress)?.rarity ?? null, progress.rider);
+    if (!rider) return;
+    rider.position.set(-0.2, roofY, 0);
+    model.body.add(rider);
+  }
   const buildPlayer = () => {
     const spec = carById(progress.carId);
     const up = upgradesFor(progress, spec.id);
@@ -256,6 +268,7 @@ async function start() {
       const p = car.body.translation(), r = car.body.rotation();
       pose = { x: p.x, z: p.z, dx: 1 - 2 * (r.y * r.y + r.z * r.z), dz: 2 * (r.x * r.z - r.w * r.y) };
       car.dispose();
+      if (rider) model.body.remove(rider); // its materials are shared
       scene.remove(model.body, ...model.wheels);
       disposeCarModel(model);
     }
@@ -263,8 +276,13 @@ async function start() {
     model = buildCarModel(spec, spec.colors[up.paint] ?? 0);
     scene.add(model.body, ...model.wheels);
     if (pose) car.place(pose.x, pose.z, pose.dx, pose.dz);
+    roofY = spec.dims!.height - groundOffset(spec.dims!.wheelR);
+    rider = null;
+    showRider();
     room?.setInfo(myInfo());
   };
+  const eggs = buildEggs(EGGS);
+  scene.add(eggs.mesh);
   buildPlayer();
 
   const spawn = (fromStation = false) => {
@@ -513,6 +531,7 @@ async function start() {
       const choice = await dialog(t('menu'), '', [
         { label: t('resume'), value: 'resume', primary: true },
         { label: t('garage'), value: 'garage' },
+        { label: t('album'), value: 'album' },
         { label: t('changeGrade'), value: 'grade' },
         { label: t('earnCoins'), value: 'earn' },
         { label: t('build'), value: 'build' },
@@ -523,6 +542,11 @@ async function start() {
         await openGarage(progress, progress.grade, () => {
           save();
           buildPlayer();
+        });
+      } else if (choice === 'album') {
+        await openAlbum(progress, () => {
+          save();
+          showRider();
         });
       } else if (choice === 'build') {
         const go = await openBuilder(progress, catalogue, (it) => {
@@ -620,6 +644,21 @@ async function start() {
     }, big ? 2600 : 1400);
   };
   /** Landing after a jump: air time, plus bonuses for cool jumps (far, high, flips, spins, rolls). */
+  const eggHud = $('egg-hud');
+  const showEggHud = () => {
+    const egg = hatching(progress);
+    const waiting = progress.eggsFound.length - progress.eggsHatched - 1;
+    const text = egg ? `🥚 ${Math.floor(progress.hatchMetres)} / ${HATCH_METRES[egg.rarity]} m${waiting > 0 ? ` (+${waiting})` : ''}` : '';
+    if (eggHud.textContent !== text) eggHud.textContent = text;
+  };
+  const drive = (metres: number) => {
+    const animal = addMetres(progress, metres);
+    if (!animal) return;
+    save();
+    showRider();
+    sound.coin();
+    toast(t('hatched', { name: t(`animal_${animal}`) }), 3);
+  };
   const landJump = (cp: { x: number; y: number; z: number }, upY: number) => {
     const roof = cp.y > 2.5;
     let pts = Math.min(30, Math.round(stunts.air * 5)) + (roof ? 5 : 0);
@@ -628,7 +667,7 @@ async function start() {
     const times = (n: number) => (n > 1 ? ` ×${n}` : '');
     const dist = Math.hypot(cp.x - jump.x, cp.z - jump.z), high = jump.top - Math.max(jump.y0, 0);
     const flips = turns(jump.pitch), spins = turns(jump.yaw), rolls = turns(jump.roll);
-    if (flips) { tricks.push(t('trickFlip') + times(flips)); pts += 30 * flips; }
+    if (flips) { tricks.push(t('trickFlip') + times(flips)); pts += 30 * flips; drive(FLIP_METRES * flips); }
     if (rolls) { tricks.push(t('trickRoll') + times(rolls)); pts += 30 * rolls; }
     if (spins) { tricks.push(`${360 * spins}°`); pts += 20 * spins; }
     if (dist > 40) { tricks.push(t('trickFar')); pts += 20; }
@@ -664,6 +703,16 @@ async function start() {
         traffic.step(world.timestep, car, police.units.map((u) => u.car));
         remotes.step(world.timestep);
         world.step(events);
+        if (!car.sinking) {
+          drive(Math.abs(car.speed) * world.timestep);
+          const egg = collect(progress, car.body.translation());
+          if (egg) {
+            save();
+            showRider();
+            sound.coin();
+            toast(t(`eggFound_${egg.rarity}`), 2.5);
+          }
+        }
         acc -= world.timestep;
       }
 
@@ -758,6 +807,8 @@ async function start() {
           recordEl.textContent = `🏁 ${kmh}`;
           stunts.recordDirty = true;
         }
+        showEggHud();
+        if (hatching(progress) && Math.abs(car.speed) > 1) stunts.recordDirty = true; // save the hatching metres too
         if (stunts.recordDirty && now - stunts.lastSave > 2000) {
           stunts.recordDirty = false;
           stunts.lastSave = now;
@@ -826,6 +877,7 @@ async function start() {
 
     // Sync visuals.
     syncModel(model, car);
+    eggs.update(now / 1000, progress.eggsFound);
     remotes.update3d(dt);
     if (room) {
       const bp = car.body.translation(), bq = car.body.rotation();
