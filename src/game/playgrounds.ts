@@ -51,3 +51,23 @@ export function placePlaygrounds(map: MapData): { items: Item[]; areas: MapData[
   }
   return { items, areas: map.playgrounds };
 }
+
+/** One spot for a trampoline in every playground, clear of the equipment (its own dice, so the
+ *  equipment stays where it always was). */
+export function trampolines({ items, areas }: ReturnType<typeof placePlaygrounds>): { x: number; z: number }[] {
+  let seed = 11;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const out: { x: number; z: number }[] = [];
+  for (const pg of areas) {
+    const xs = pg.pts.map((p) => p[0]), zs = pg.pts.map((p) => p[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    for (let tries = 0; tries < 60; tries++) {
+      const x = minX + rand() * (maxX - minX), z = minZ + rand() * (maxZ - minZ);
+      if (!inside(x, z, pg.pts) || [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([dx, dz]) => !inside(x + dx, z + dz, pg.pts))) continue;
+      if (items.some((p) => Math.hypot(p.x - x, p.z - z) < Math.hypot(p.half[0], p.half[2]) + 1.4)) continue;
+      out.push({ x, z });
+      break;
+    }
+  }
+  return out;
+}

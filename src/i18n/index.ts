@@ -277,6 +277,12 @@ const nl = {
   pieEnd: 'Wat een knoeiboel! {s} treffers, +{n} 🪙',
   pieAsk: '🥧 Taartengevecht!',
   eggFoot: '🥚 Dit ei kun je alleen lopend of op de fiets pakken!',
+  slide: '\U0001f6dd Glijden (E)',
+  swing: '🎠 Schommelen (E)',
+  swingOff: '🤸 Spring eraf (E)',
+  swingHow: '▲ of 🌀 = hoger!',
+  superJump: '🚀 Spring = naar het dak!',
+  floatDown: '🪂 Zweef omlaag (E)',
 };
 type Dict = Record<keyof typeof nl, string>;
 const en: Dict = {
@@ -557,6 +563,12 @@ const en: Dict = {
   pieEnd: 'What a mess! {s} hits, +{n} 🪙',
   pieAsk: '🥧 Pie fight!',
   eggFoot: '🥚 You can only get this egg on foot or by bike!',
+  slide: '\U0001f6dd Slide (E)',
+  swing: '🎠 Swing (E)',
+  swingOff: '🤸 Jump off (E)',
+  swingHow: '▲ or 🌀 = higher!',
+  superJump: '🚀 Jump = up to the roof!',
+  floatDown: '🪂 Float down (E)',
 };
 const dictionaries = { nl, en };
 const GRADE_NAMES = {

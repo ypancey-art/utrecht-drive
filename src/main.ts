@@ -14,7 +14,7 @@ import { Input } from './game/input';
 import { placeScenery } from './game/scenery';
 import { WaterMap } from './game/water';
 import { buildDyke } from './game/railway';
-import { placePlaygrounds } from './game/playgrounds';
+import { placePlaygrounds, trampolines } from './game/playgrounds';
 import { buildPlaygrounds } from './art/playgroundMeshes';
 import { RoadGraph } from './game/roadGraph';
 import { Police, STAR_LEVELS } from './game/police';
@@ -44,6 +44,7 @@ import { streetLife } from './ui/streetLife';
 import { onFoot } from './ui/onFoot';
 import { talking } from './ui/talk';
 import { pieFight } from './ui/pieFight';
+import { playFun } from './ui/playFun';
 import { Cycling } from './game/cycling';
 import { EYE } from './game/walker';
 import { activities, type Loan } from './ui/activities';
@@ -563,6 +564,16 @@ async function start() {
     free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing() && !talk!.busy,
   });
   foot.provide((w) => party!.option(w));
+  const funfair = playFun({
+    scene, world, items: play.items, trampolines: trampolines(play),
+    play: (s, action) => foot!.play(s, action),
+    heroEmote: (name) => foot!.hero?.emote(name),
+    coins: (n) => {
+      progress.coins += n;
+      save();
+    },
+  });
+  foot.provide((w) => funfair.option(w));
   /** A favour or a pie fight is going on: nothing else is offered meanwhile. */
   const occupied = () => talk!.busy || party!.busy;
   foot.provide((w) => talk!.option(w));
@@ -919,6 +930,8 @@ async function start() {
         if (car.sinking) car.updateSinking(world.timestep);
         else car.update(walking ? STOP : onBicycle() ? cycling.step(car, controls, foot!.shift, world.timestep, () => sound.bell()) : controls, world.timestep);
         foot!.step(world.timestep, controls, threats);
+        if (foot!.walker) funfair.step(world.timestep, foot!.walker, controls);
+        else funfair.reset();
         police.step(world.timestep, car);
         jobs!.step(world.timestep);
         // Traffic brakes for someone on foot as it does for a car.
@@ -1104,6 +1117,7 @@ async function start() {
       const free = !jobs!.active && police.stars === 0 && !occupied();
       talk!.update(dt, here.x, here.z, !w);
       party!.update(dt);
+      funfair.update(dt, w);
       skyRace.frame(busy || !free || !!w || !!runner.active || streetRace!.racing);
       streetRace!.frame(free && !w && !runner.active && !skyRace.racing && !busy && !car.sinking);
       jobs!.frame(dt, free && !w && !runner.active && !racing() && !busy && !car.sinking, !w && !runner.active && !racing() && police.stars === 0);
@@ -1311,7 +1325,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, input: () => input };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, input: () => input };
 }
 
 start().catch((err) => {

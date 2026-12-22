@@ -100,6 +100,12 @@ export class Walker {
     return false;
   }
 
+  /** A trampoline: up you go. */
+  bounce(vy: number) {
+    this.vy = vy;
+    this.airborne = true;
+  }
+
   /** Puts the player somewhere else (a slide, a swing, a jump onto a roof). y = the capsule centre. */
   set(x: number, y: number, z: number, vy = 0) {
     this.moveTo(x, y, z);

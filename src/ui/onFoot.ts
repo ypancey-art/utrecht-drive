@@ -21,6 +21,8 @@ export interface Option { d: number; label: string; act: () => void }
 
 /** Takes over the walker for a moment (slide, swing…); returns false when finished. */
 export type Script = (dt: number, walker: Walker, input: DriveInput) => boolean;
+/** What the button does while such a ride goes on (jumping off a swing). */
+export type ScriptAction = { label: string; act: () => void } | null;
 
 interface Deps {
   scene: THREE.Scene;
@@ -52,6 +54,7 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
   let walker: Walker | null = null;
   let hero: ReturnType<typeof makeHero> | null = null;
   let script: Script | null = null;
+  let scriptAction: ScriptAction = null;
   let held = 0, sweep = 0, canGetOut = false, first = true;
   let option: Option | null = null;
 
@@ -214,7 +217,10 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
     /** Another kind of thing the button can do near the walker. */
     provide: (p: (w: Walker) => Option | null) => providers.push(p),
     /** A slide, swing or other short ride takes over. */
-    play: (s: Script | null) => (script = s),
+    play(s: Script | null, action: ScriptAction = null) {
+      script = s;
+      scriptAction = action;
+    },
     get playing() {
       return !!script;
     },
@@ -251,7 +257,7 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
       option = null;
       if (walker) {
         hero!.update(dt, walker.x, walker.y - EYE, walker.z, walker.heading, walker.speed, walker.airborne);
-        if (!script) option = nearest(walker);
+        option = script ? (scriptAction && { d: 0, ...scriptAction }) : nearest(walker);
         label = option?.label ?? '';
       } else if (allowed) label = t(isBicycle() ? 'getOffBike' : 'getOut');
       btn.classList.toggle('hidden', !label);
