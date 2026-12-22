@@ -39,6 +39,7 @@ import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
 import { openGarage } from './ui/garage';
 import { openAlbum } from './ui/album';
 import { skyRaces } from './ui/skyRace';
+import { streetRaces } from './ui/streetRace';
 import { activities, type Loan } from './ui/activities';
 import { JOB_KINDS, JOB_ICONS, type JobKind } from './game/jobs';
 import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
@@ -367,7 +368,7 @@ async function start() {
   const crashFx = makeCrashFx(scene);
   let shake = 0; // camera shake after hitting someone
   people.onHit = (strength, x, z) => {
-    if (!jobs?.active) police.addPersonHit(); // on the job the police leave you alone
+    if (!jobs?.active && !streetRace?.racing) police.addPersonHit(); // on the job or racing the police leave you alone
     sound.crash(0.5 + strength * 0.5);
     crashFx.burst(x, z, strength);
     shake = Math.max(shake, 0.15 + strength * 0.35);
@@ -375,6 +376,7 @@ async function start() {
 
   // --- Missions ---
   let jobs: ReturnType<typeof activities> | null = null;
+  let streetRace: ReturnType<typeof streetRaces> | null = null;
   const runner = new MissionRunner(buildMissions(map));
   const markers = new THREE.Group();
   scene.add(markers);
@@ -457,11 +459,30 @@ async function start() {
     scene, world, map, progress, car: () => car, save, flow, colliders: loopColliders,
     onStart: () => {
       jobs!.stop();
+      streetRace?.stop();
       police.clear(true);
       guide = null;
       refreshMarkers();
     },
   });
+
+  // --- Street races (ui/streetRace.ts) ---
+  const trafficMax = traffic.max;
+  streetRace = streetRaces({
+    scene, world, graph, progress, car: () => car, save, flow,
+    onStart: () => {
+      jobs!.stop();
+      police.clear(true);
+      guide = null;
+      refreshMarkers();
+      traffic.clear(); // the road is the race track
+      traffic.max = 0;
+    },
+    onEnd: () => (traffic.max = trafficMax),
+    addSpot: (x, z, icon) => minimap.addSpot(x, z, icon),
+  });
+  /** In any race: missions, police and jobs wait. */
+  const racing = () => skyRace.racing || streetRace!.racing;
 
   const askMission = (m: (typeof runner.missions)[number]) =>
     flow(async () => {
@@ -664,6 +685,7 @@ async function start() {
         });
         if (earned) toast(`🪙 +${earned}`, 1.5);
       } else if (choice === 'chase') {
+        streetRace!.stop();
         police.startChase();
         toast(t('policeComing'), 2.5);
       } else if (choice === 'together') {
@@ -685,7 +707,7 @@ async function start() {
   soundIcons();
 
   const input = new Input($('touch'));
-  input.onReset = () => !isOpen() && (skyRace.racing ? skyRace.reset() : spawn());
+  input.onReset = () => !isOpen() && (skyRace.racing ? skyRace.reset() : streetRace!.racing ? streetRace!.reset() : spawn());
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !isOpen()) openMenu();
   });
@@ -780,7 +802,7 @@ async function start() {
 
     if (!paused) {
       acc += dt;
-      const controls = jobs!.controls(skyRace.controls(input.read()));
+      const controls = jobs!.controls(streetRace!.controls(skyRace.controls(input.read())));
       throttleNow = controls.throttle;
       // At most 3 physics steps per frame: on a slow frame, drop time instead of piling up work.
       acc = Math.min(acc, world.timestep * 3);
@@ -793,6 +815,7 @@ async function start() {
         remotes.step(world.timestep);
         world.step(events);
         skyRace.step(world.timestep);
+        streetRace!.step(world.timestep);
         if (!car.sinking) {
           drive(Math.abs(car.speed) * world.timestep);
           const egg = collect(progress, car.body.translation());
@@ -912,11 +935,11 @@ async function start() {
         const hx = 1 - 2 * (q.y * q.y + q.z * q.z), hz = 2 * (q.x * q.z - q.w * q.y);
         people.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed, Math.atan2(hz, hx));
         trees.update(dt, cp.x, cp.z, car.sinking || cp.y > 3 ? 0 : car.speed);
-        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), [...remotes.dots(), ...jobs!.dots()]);
+        if (frameNo % 2 === 0) minimap.draw(cp.x, cp.z, Math.atan2(hz, hx), [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots()]);
       }
 
       // Police: chase, escape or caught.
-      const pr = skyRace.racing ? null : police.update(dt, car);
+      const pr = racing() ? null : police.update(dt, car);
       if (jobs!.police(pr)) {
         if (pr === 'caught') car.update(STOP, world.timestep);
       } else if (pr === 'escaped') {
@@ -933,7 +956,7 @@ async function start() {
 
       // Missions.
       const before = runner.active;
-      const res = skyRace.racing ? null : runner.update(dt, cp.x, cp.z);
+      const res = racing() ? null : runner.update(dt, cp.x, cp.z);
       if (res === 'checkpoint') {
         sound.coin();
         refreshMarkers();
@@ -951,9 +974,10 @@ async function start() {
       }
       // One thing at a time: nothing new is offered during a mission, job, chase or race.
       const free = !jobs!.active && police.stars === 0;
-      skyRace.frame(busy || !free || !!runner.active);
-      jobs!.frame(dt, free && !runner.active && !skyRace.racing && !busy && !car.sinking, !runner.active && !skyRace.racing && police.stars === 0);
-      if (free && !skyRace.racing && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
+      skyRace.frame(busy || !free || !!runner.active || streetRace!.racing);
+      streetRace!.frame(free && !runner.active && !skyRace.racing && !busy && !car.sinking);
+      jobs!.frame(dt, free && !runner.active && !racing() && !busy && !car.sinking, !runner.active && !racing() && police.stars === 0);
+      if (free && !racing() && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
       }
@@ -1046,7 +1070,7 @@ async function start() {
       refreshMarkers();
     }
     const hud = jobs!.hud();
-    const tg = runner.target ?? jobs!.target ?? guide?.where ?? null;
+    const tg = streetRace!.target() ?? runner.target ?? jobs!.target ?? guide?.where ?? null;
     missionEl.classList.toggle('hidden', !runner.active && !hud);
     missionTitleEl.classList.toggle('job', !!hud);
     if (hud) {
@@ -1113,6 +1137,7 @@ async function start() {
     const qJob = qs.get('job') as JobKind; // ?job=taxi|ambulance|fire|police
     if (JOB_KINDS.includes(qJob)) jobs!.test(qJob);
     if (qs.get('loot')) jobs!.testLoot(Number(qs.get('loot')) - 1); // ?loot=1..4: a getaway from that spot
+    if (qs.get('race')) streetRace!.test(Number(qs.get('race')) - 1); // ?race=1..4
     if (qs.get('sky')) skyRace.test(Math.max(0, Math.min(2, Number(qs.get('sky')) - 1))); // ?sky=1..3: straight onto a sky track
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
@@ -1134,7 +1159,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace };
 }
 
 start().catch((err) => {

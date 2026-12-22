@@ -21,11 +21,13 @@ export interface Progress {
   rider: AnimalId | null; // the animal on the roof
   jobBest: number[]; // most jobs done in one shift, per job (taxi, ambulance, fire, police)
   skyBest: number[]; // best time (s) on each sky track, 0 = not finished yet
+  raceBest: number[]; // best finishing place in each street race, 0 = never finished
+  spots: string[]; // secret stunt spots found
 }
 
 const KEY = 'utrecht-drive-progress';
 const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper', 'scooter', 'motorbike'];
-const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0], jobBest: [0, 0, 0, 0] });
+const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0], raceBest: [0, 0, 0, 0], spots: [], jobBest: [0, 0, 0, 0] });
 
 /** Saved in this browser only (profiles come later). */
 export function loadProgress(): Progress {
@@ -65,6 +67,8 @@ export function clean(raw: unknown): Progress {
   const times = Array.isArray(p.skyBest) ? p.skyBest : [];
   return {
     jobBest: [0, 1, 2, 3].map((i) => num(Array.isArray(p.jobBest) ? p.jobBest[i] : 0)),
+    raceBest: [0, 1, 2, 3].map((i) => Math.min(4, num(Array.isArray(p.raceBest) ? p.raceBest[i] : 0))),
+    spots: [...new Set(strings(p.spots))].slice(0, 40),
     skyBest: [0, 1, 2].map((i) => (typeof times[i] === 'number' && times[i] > 5 && times[i] < 3600 ? times[i] : 0)),
     eggsFound,
     eggsHatched,
