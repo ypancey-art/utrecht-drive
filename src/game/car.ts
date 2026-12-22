@@ -41,6 +41,8 @@ export class Car {
   private wheels: { x: number; z: number; front: boolean }[];
   wheelR: number;
   bike: boolean;
+  /** Set during a sky race: everyone gets the same top speed and pull, so no car flies off the track. */
+  limit: { speed: number; pull: number } | null = null;
   collider: RAPIER.Collider;
 
   constructor(world: RAPIER.World, stats: CarStats = DEFAULT_STATS, dims: CarBody = DEFAULT_BODY) {
@@ -111,7 +113,7 @@ export class Car {
     let brake = 0;
     if (input.throttle > 0) {
       if (speed < -0.5) brake = s.brakeForce; // was reversing: brake first
-      else if (speed < s.maxSpeed) engine = s.engineForce * input.throttle;
+      else if (speed < Math.min(s.maxSpeed, this.limit?.speed ?? s.maxSpeed)) engine = s.engineForce * input.throttle;
     } else if (input.throttle < 0) {
       if (speed > 0.5) brake = s.brakeForce; // moving forward: brake
       else if (speed > -s.maxSpeed * 0.35) engine = s.engineForce * 0.6 * input.throttle; // reverse
@@ -120,7 +122,7 @@ export class Car {
       brake = Math.abs(speed) < 1 ? s.brakeForce : s.brakeForce * 0.05;
     }
 
-    const pull = s.mass * MAX_PULL;
+    const pull = s.mass * Math.min(MAX_PULL, this.limit?.pull ?? MAX_PULL);
     engine = Math.max(-pull, Math.min(pull, engine));
     for (let i = 0; i < 4; i++) {
       const front = this.wheels[i].front;

@@ -19,11 +19,12 @@ export interface Progress {
   hatchMetres: number; // driven so far for the next one
   animals: Partial<Record<AnimalId, number>>; // how many of each
   rider: AnimalId | null; // the animal on the roof
+  skyBest: number[]; // best time (s) on each sky track, 0 = not finished yet
 }
 
 const KEY = 'utrecht-drive-progress';
 const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper', 'scooter', 'motorbike'];
-const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null });
+const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0] });
 
 /** Saved in this browser only (profiles come later). */
 export function loadProgress(): Progress {
@@ -60,7 +61,9 @@ export function clean(raw: unknown): Progress {
   for (const id of ANIMALS) if (num(saved[id])) animals[id] = num(saved[id]);
   // Never more hatched than there are animals: an egg whose animal got lost hatches again.
   const eggsHatched = Math.min(num(p.eggsHatched), eggsFound.length, Object.values(animals).reduce((a, b) => a + b, 0));
+  const times = Array.isArray(p.skyBest) ? p.skyBest : [];
   return {
+    skyBest: [0, 1, 2].map((i) => (typeof times[i] === 'number' && times[i] > 5 && times[i] < 3600 ? times[i] : 0)),
     eggsFound,
     eggsHatched,
     hatchMetres: eggsHatched < eggsFound.length ? num(p.hatchMetres) : 0,
