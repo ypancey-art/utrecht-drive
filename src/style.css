@@ -165,12 +165,13 @@ body.on-foot #hint { display: none; }
 }
 
 /* Talking to people */
-#talk { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 5; width: min(520px, calc(100vw - 16px)); background: #f7f5f0; color: #1d2330; border-radius: 16px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+#talk { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 5; width: min(520px, calc(100vw - 16px)); background: #f7f5f0; color: #1d2330; border-radius: 16px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
 #talk.hidden, #favour-stop.hidden { display: none; }
 #talk .says { white-space: pre-line; font-weight: 700; margin-bottom: 8px; line-height: 1.35; }
 #talk .row { display: flex; flex-wrap: wrap; gap: 6px; }
 #talk button { border: 0; border-radius: 10px; padding: 8px 12px; font-size: 15px; font-weight: 600; background: #e3e0d8; color: #1d2330; cursor: pointer; }
-.touch-device #talk { bottom: 110px; }
+@media (max-width: 600px) { #talk { top: 148px; } }
+body.indoors #talk { top: auto; bottom: 110px; }
 #favour-stop { position: fixed; right: 12px; top: 112px; z-index: 4; border: 0; border-radius: 10px; padding: 8px 12px; font-weight: 700; background: rgba(20, 24, 32, 0.75); color: #fff; cursor: pointer; }
 @media (max-width: 600px) { #favour-stop { top: 190px; left: 8px; right: auto; } }
 
@@ -193,7 +194,8 @@ body.on-foot #hint { display: none; }
 #shop button { border: 0; border-radius: 9px; padding: 7px 10px; font-size: 14px; font-weight: 600; background: #e3e0d8; color: #1d2330; cursor: pointer; }
 #shop button.primary { background: #2f6f8f; color: #fff; }
 #shop button:disabled { opacity: 0.45; }
-@media (max-width: 600px) { #shop { top: auto; bottom: 200px; max-height: 36vh; } }
+@media (max-width: 600px) { #shop { top: auto; bottom: 108px; max-height: 29vh; } }
+body.shopping #use-btn { display: none; }
 body.indoors #hud .col, body.indoors #street, body.indoors #mission, body.indoors #arrow, body.indoors #minimap, body.indoors #hint, body.indoors #foot-btn, body.indoors #throw-btn, body.indoors #pie-stop, body.indoors #favour-stop, body.indoors #players, body.indoors [data-key='handbrake'] { display: none !important; }
 
 /* Room games */

@@ -786,6 +786,7 @@ async function start() {
       ]);
       if (!['resume', 'album', 'grade', 'earn'].includes(choice as string)) house!.leave();
       if (['mycar', 'garage', 'chase', 'jobs', 'getaway'].includes(choice as string)) games!.quit();
+      if (choice === 'jobs' || choice === 'getaway') (talk!.cancel(), party!.stop()); // one thing at a time
       if (choice === 'game') await games!.choose();
       if (choice === 'mycar') callCar();
       if (choice === 'chase' || choice === 'garage') foot!.stop();
@@ -970,7 +971,7 @@ async function start() {
   const STOP: Parameters<Car['update']>[0] = { throttle: 0, steer: 0, handbrake: true };
 
   function frame(now: number) {
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const dt = Math.max(0, Math.min((now - last) / 1000, 0.1)); // (a frame can be stamped before the loading finished)
     last = now;
     const paused = isOpen();
     let throttleNow = 0;
@@ -1385,7 +1386,7 @@ async function start() {
     if (qs.has('talk')) window.setTimeout(() => { // ?talk: on foot beside someone with a favour
       foot!.getOut();
       const w = foot!.walker!;
-      const p = people.placeAt('walker', w.x + Math.cos(w.heading) * 2.5, w.z + Math.sin(w.heading) * 2.5, w.heading + Math.PI);
+      const p = people.placeAt('walker', w.x + Math.cos(w.heading) * 1.4, w.z + Math.sin(w.heading) * 1.4, w.heading + Math.PI);
       p.quest = true;
     }, 300);
     if (qs.has('pies')) window.setTimeout(() => (foot!.getOut(), party!.start(null)), 300); // ?pies: a pie fight at once

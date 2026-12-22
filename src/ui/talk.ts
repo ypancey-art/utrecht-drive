@@ -139,6 +139,12 @@ export function talking(d: TalkDeps) {
     close();
     who = p;
     d.people.hold(p, player());
+    // Not right behind your own back: a step to the side, where the camera can see them.
+    const w = d.walker();
+    if (w && Math.abs((p.x - w.x) * -Math.sin(w.heading) + (p.z - w.z) * Math.cos(w.heading)) < 0.9) {
+      p.x = w.x + Math.cos(w.heading) * 1.4 - Math.sin(w.heading) * 1.2;
+      p.z = w.z + Math.sin(w.heading) * 1.4 + Math.cos(w.heading) * 1.2;
+    }
     p.emote = { name: 'wave', t: 0 };
     after(1.5, () => p.emote?.name === 'wave' && (p.emote = null));
     if (p === giver && favour) return say(t(`favourWait_${favour.kind}`, { street: favour.street }), [{ label: t('favourStop'), act: cancel }]);

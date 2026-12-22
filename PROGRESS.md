@@ -242,6 +242,17 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 ## Also
 - Menu police chase: escaping now also needs 120 m distance from where it began. Traffic test is seeded
 
+## People, bicycles and life on foot (2026-12-22)
+- One button for whatever is nearest: `onFoot.provide(...)` (cars, bicycles, people, stalls, swings, doors)
+- Talking and favours: `src/ui/talk.ts`, `src/game/favours.ts`, lines in `src/i18n/chat.ts`. Held people (`People.hold`) are never recycled
+- Bicycles: `BICYCLE` in cars.ts (not in CARS: never in the garage or traffic), `src/game/cycling.ts`, parked ones `bikeSpots` in parked.ts
+- Pie fight: `src/game/pies.ts`, `src/ui/pieFight.ts`. Room version in `src/game/party.ts` + `src/ui/partyGames.ts` (also tag, hide and seek; topic `g/<id>`, own clocks, older clients ignore it)
+- 40 eggs; the last 10 are `foot: true` (walkers and cyclists only, `tests/walk.ts` proves they can be reached)
+- Playgrounds: `src/ui/playFun.ts` (slides, swings, trampolines, 7 super trampolines onto roofs, listed in `SUPER`)
+- Indoors: `src/game/interiors.ts` + `src/ui/indoors.ts` (own small scene, the city waits). 3 shops, clothes in `src/game/wardrobe.ts`
+- Dev: `?talk`, `?bike`, `?pies`; in the console `game.house.enter({id:4,wall:[0,0],out:[0,0]})`
+- Not tried by hand: any of this with real hands, a real phone or old laptop; room games over the real relay
+
 ## In progress / next
-- One combined PR for branch `big-update`
-- Not tried by hand: any of this on a real phone or old laptop, how the races and walking feel to a child, play-together with someone on foot
+- PR for branch `people-and-bicycles`
+- Not tried by hand: how the races and walking feel to a child, play-together with someone on foot

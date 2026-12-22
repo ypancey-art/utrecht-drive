@@ -214,7 +214,7 @@ export function indoors(d: Deps) {
     box.hide();
     shopEl.classList.add('hidden');
     useBtn.classList.add('hidden');
-    document.body.classList.remove('indoors');
+    document.body.classList.remove('indoors', 'shopping');
   }
 
   const say = (text: string, more: { label: string; act: () => void }[] = []) => box.show(text, [...more, { label: '✕', act: box.hide }]);
@@ -284,6 +284,8 @@ export function indoors(d: Deps) {
     if (!i) return;
     const p = d.progress;
     i.heading = Math.PI / 2; // turn to the mirror (that's you)
+    if (shopEl.classList.contains('hidden')) (i.x = 0), (i.z = 0.6); // step into the middle of the shop
+    document.body.classList.add('shopping');
     i.hero.dress(clothes(trying ? { ...p.wear, [trying.slot]: trying.id } : p.wear));
     const tabs = h('div', { class: 'row' }, ...SLOTS.map((s) => button(t(`slot_${s}`), () => openShop(s), s === slot ? 'primary' : '')));
     const list = h('div', { class: 'row list' }, ...CLOTHES.filter((c) => c.slot === slot).map((c) =>
@@ -316,6 +318,7 @@ export function indoors(d: Deps) {
     }
     actions.append(button('✕', () => {
       shopEl.classList.add('hidden');
+      document.body.classList.remove('shopping');
       dress();
     }));
     shopEl.replaceChildren(h('b', {}, `${SHOPS[i.door.shop!].name} · 🪙 ${p.coins}`), tabs, list, actions);
@@ -353,6 +356,7 @@ export function indoors(d: Deps) {
         speed = Math.hypot(x - i.x, z - i.z) / Math.max(dt, 1e-3);
         (i.x = x), (i.z = z), (i.heading = Math.atan2(dz, dx));
         shopEl.classList.add('hidden');
+        document.body.classList.remove('shopping');
       }
       // Jumping on the bed or sofa.
       let y = 0;
