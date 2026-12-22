@@ -46,6 +46,8 @@ import { talking } from './ui/talk';
 import { pieFight } from './ui/pieFight';
 import { playFun } from './ui/playFun';
 import { indoors } from './ui/indoors';
+import { partyGames } from './ui/partyGames';
+import type { Msg } from './game/party';
 import { Doorways } from './game/interiors';
 import { clothes, makeTrail } from './art/wardrobeMeshes';
 import { garment, wearCode } from './game/wardrobe';
@@ -282,6 +284,7 @@ async function start() {
   let talk: ReturnType<typeof talking> | null = null;
   let party: ReturnType<typeof pieFight> | null = null;
   let house: ReturnType<typeof indoors> | null = null;
+  let games: ReturnType<typeof partyGames> | null = null;
   let dressedHero: unknown = null; // the walking figure that has your clothes on
   let shoeWalk = 0;
   const cycling = new Cycling();
@@ -587,7 +590,7 @@ async function start() {
   house = indoors({
     scene, doorways: new Doorways(map, doors, walkGraph.pts), progress, save, flow,
     walker: () => foot!.walker,
-    allowed: () => !jobs!.active && police.stars === 0 && !runner.active && !racing() && !party!.busy,
+    allowed: () => !jobs!.active && police.stars === 0 && !runner.active && !racing() && !party!.busy && !games?.busy,
     parcel: ([x, z]) => {
       // They come to the door with you.
       const p = people.placeAt('walker', x, z, 0);
@@ -602,12 +605,36 @@ async function start() {
     },
   });
   foot.provide((w) => house!.option(w));
+  const freeForGames = () => !jobs!.active && police.stars === 0 && !runner.active && !racing();
+  games = partyGames({
+    scene, world, progress, save,
+    walker: () => foot!.walker,
+    free: () => freeForGames() && !occupied(),
+    ready: () => {
+      if (!freeForGames()) return false;
+      house!.leave();
+      talk!.cancel();
+      party!.stop();
+      if (!foot!.walker) {
+        if (Math.abs(car.speed) > 8 || car.sinking || car.body.translation().y > 3.5) return false;
+        foot!.getOut();
+      }
+      return true;
+    },
+    send: (m) => room?.sendGame(m),
+    myId: () => room?.myId ?? null,
+    where: (id) => remotes.where(id),
+    nameOf: (id) => remotes.nameOf(id) ?? '?',
+    hide: (ids) => (remotes.hidden = ids),
+    heroEmote: (name) => foot!.hero?.emote(name, name === 'throw' ? 0.5 : 2),
+  });
   /** A favour or a pie fight is going on: nothing else is offered meanwhile. */
-  const occupied = () => talk!.busy || party!.busy;
+  const occupied = () => talk!.busy || party!.busy || !!games?.busy;
   foot.provide((w) => talk!.option(w));
   /** Before a race or a chase: not on a bicycle. */
   const offBicycle = () => {
     house!.leave();
+    games!.quit();
     talk!.cancel();
     party!.stop();
     if (onBicycle()) callCar();
@@ -696,8 +723,10 @@ async function start() {
         remotes.change(p);
         showRoom();
       },
+      game: (id: string, msg: Msg) => games!.handle(id, msg),
       leave: (id: string) => {
         const name = remotes.nameOf(id);
+        games!.gone(id);
         remotes.remove(id);
         if (name) toast(t('playerLeft', { name }), 2);
         showRoom();
@@ -752,9 +781,12 @@ async function start() {
           ? [{ label: t('jobStop'), value: 'stop' }]
           : [...(occupied() ? [{ label: t('favourStop'), value: 'nofavour' }] : []), { label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
         ...(foot!.walker || borrowed ? [{ label: t('callCar'), value: 'mycar' }] : []),
+        ...(room ? [{ label: t('playGameBtn'), value: 'game' }] : []),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
       if (!['resume', 'album', 'grade', 'earn'].includes(choice as string)) house!.leave();
+      if (['mycar', 'garage', 'chase', 'jobs', 'getaway'].includes(choice as string)) games!.quit();
+      if (choice === 'game') await games!.choose();
       if (choice === 'mycar') callCar();
       if (choice === 'chase' || choice === 'garage') foot!.stop();
       if (choice === 'garage' && borrowed) callCar(); // the garage is about your own car
@@ -1159,6 +1191,7 @@ async function start() {
       talk!.update(dt, here.x, here.z, !w);
       party!.update(dt);
       funfair.update(dt, w);
+      games!.update(dt);
       house!.outside(dt, here.x, here.z);
       if (w && foot!.hero !== dressedHero) (dressedHero = foot!.hero), foot!.hero!.dress(clothes(progress.wear));
       // Silly shoes squeak, or leave a trail.
@@ -1376,7 +1409,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, house, input: () => input };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, house, games, input: () => input };
 }
 
 start().catch((err) => {

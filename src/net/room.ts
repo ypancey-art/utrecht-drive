@@ -14,9 +14,11 @@
 //   info/<id>     retained: a player's nickname and car (cleared when they leave)
 //   p/<id>        car pose, 10 times a second
 //   s/<id>        stunt points
+//   g/<id>        room games: invitations, tags, finds, pies (older games ignore these)
 import { Mqtt } from './mqtt';
 import { validNick, nickName, type Nick } from '../game/nicknames';
 import { CARS } from '../game/cars';
+import { parseMsg, type Msg } from '../game/party';
 import { wearCode, wearFrom } from '../game/wardrobe';
 
 export interface PlayerInfo { id: string; nick: Nick; name: string; car: string; paint: number; foot?: boolean; bike?: boolean; wear?: number[] }
@@ -47,6 +49,8 @@ export interface RoomEvents {
   leave: (id: string) => void;
   pose: (id: string, pose: Pose) => void;
   stunt: (id: string, points: number) => void;
+  /** A room game message (checked by parseMsg). */
+  game?: (id: string, msg: Msg) => void;
   /** The room is gone (host left, connection lost). */
   closed: (reason: 'host-left' | 'error') => void;
 }
@@ -80,6 +84,7 @@ export class Room {
   private roomSeen = false;
   private ready = false;
   private poseTimes = new Map<string, number[]>();
+  private gameTimes = new Map<string, number[]>();
 
   private constructor(code: string, host: boolean, private myInfo: MyInfo, private on: RoomEvents) {
     this.code = code;
@@ -191,7 +196,8 @@ export class Room {
       if (this.players.delete(id) && this.ready) this.on.leave(id);
       return;
     }
-    if (kind === 'p' && (!this.players.has(id) || !this.poseAllowed(id))) return;
+    if (kind === 'p' && (!this.players.has(id) || !this.allowed(this.poseTimes, id, MAX_POSES_PER_S))) return;
+    if (kind === 'g' && (!this.players.has(id) || !this.allowed(this.gameTimes, id, 10))) return;
     const data = await this.open_(payload);
     if (data === undefined || this.closed) return;
     if (kind === 'info') {
@@ -208,19 +214,22 @@ export class Room {
     } else if (!this.ready) return;
     else if (kind === 'p') {
       if (this.players.has(id) && validPose(data)) this.on.pose(id, data);
+    } else if (kind === 'g') {
+      const msg = parseMsg(data);
+      if (msg && this.players.has(id)) this.on.game?.(id, msg);
     } else if (kind === 's') {
       const p = (data as { p?: unknown })?.p;
       if (this.players.has(id) && Number.isInteger(p) && (p as number) > 0 && (p as number) < 1000) this.on.stunt(id, p as number);
     }
   }
 
-  /** At most MAX_POSES_PER_S poses per player per second. */
-  private poseAllowed(id: string) {
+  /** At most this many messages of a kind per player per second. */
+  private allowed(times: Map<string, number[]>, id: string, max: number) {
     const now = performance.now();
-    const list = (this.poseTimes.get(id) ?? []).filter((t) => now - t < 1000);
-    if (list.length >= MAX_POSES_PER_S) return false;
+    const list = (times.get(id) ?? []).filter((t) => now - t < 1000);
+    if (list.length >= max) return false;
     list.push(now);
-    this.poseTimes.set(id, list);
+    times.set(id, list);
     return true;
   }
 
@@ -239,6 +248,10 @@ export class Room {
   setInfo(info: MyInfo) {
     this.myInfo = info;
     if (this.ready && !this.closed) void this.send('info/' + this.myId, info, true);
+  }
+
+  sendGame(msg: Msg) {
+    if (this.ready && !this.closed) void this.send('g/' + this.myId, msg);
   }
 
   /** Tell the others about a stunt (they see "<nickname>: stunt! +<points>"). */
