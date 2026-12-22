@@ -24,6 +24,10 @@ export interface DriveInput { throttle: number; steer: number; handbrake: boolea
 export interface CarBody { length: number; width: number; wheelR: number; wheelbase: number; track?: number }
 const DEFAULT_BODY: CarBody = { length: 4, width: 1.8, wheelR: 0.4, wheelbase: 2.6 };
 const REST_LENGTH = 0.35;
+/** Above this speed (m/s) the steering gets gentler still, so fast cars stay controllable. */
+const CALM_STEER_SPEED = 30;
+/** Most pull per driven wheel, per kg: more than this lifts the front wheels, and then nobody can steer. */
+const MAX_PULL = 6;
 /** Height of the ground below the chassis centre when the car stands still. */
 export const groundOffset = (wheelR: number) => 0.1 + 0.28 + wheelR;
 
@@ -96,7 +100,8 @@ export class Car {
     const s = this.stats;
     const speed = this.speed;
     // Less steering at high speed so it stays controllable for kids.
-    const steerLimit = s.maxSteer * (1 - Math.min(Math.abs(speed) / (s.maxSpeed * 1.6), 0.6));
+    const fast = Math.abs(speed);
+    const steerLimit = s.maxSteer * (1 - Math.min(fast / (s.maxSpeed * 1.6), 0.6)) * Math.min(1, CALM_STEER_SPEED / fast);
     const target = -input.steer * steerLimit; // positive steer input = turn right
     this.steer += (target - this.steer) * Math.min(1, dt * 8);
 
@@ -113,6 +118,8 @@ export class Car {
       brake = Math.abs(speed) < 1 ? s.brakeForce : s.brakeForce * 0.05;
     }
 
+    const pull = s.mass * MAX_PULL;
+    engine = Math.max(-pull, Math.min(pull, engine));
     for (let i = 0; i < 4; i++) {
       const front = this.wheels[i].front;
       this.vehicle.setWheelSteering(i, front ? this.steer : 0);

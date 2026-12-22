@@ -106,7 +106,7 @@ export const CARS: CarSpec[] = [
   {
     id: 'hyper', name: 'Hypercar', model: 'Sport body|4.6|1', price: 2000, problems: 12, premium: true,
     colors: [0xd4af37, 0xc3c9cf, 0x111214, 0x00b3a4, 0xff2d55],
-    stats: { mass: 1400, engineForce: 13000, brakeForce: 170, maxSpeed: 56, maxSteer: 0.5, grip: 4.4 },
+    stats: { mass: 1400, engineForce: 13000, brakeForce: 170, maxSpeed: 52, maxSteer: 0.5, grip: 4.4 },
     armour: 1.3,
   },
 ];
