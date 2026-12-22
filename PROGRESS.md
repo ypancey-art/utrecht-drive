@@ -208,3 +208,10 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 
 ## People come out of buildings (2026-12-22)
 - Popping was from new people being placed on any path node 15-140 m around the car. Now walkers step out of a building wall (`src/game/doors.ts`, found lazily) and go in again after a short trip; where there is no wall, and for all cyclists, spawning is only behind the car or beyond view. `tests/people.test.ts`
+
+## Open bridges, twice as many ramps (2026-12-22)
+- Bridge railings are gone (visuals and colliders)
+- 65 -> 130 free ramps, added by `scripts/add-ramps.ts` without moving the old ones (`place-ramps.ts` re-rolls everything: don't run it). Each new one is test-driven with compact, sport and both bikes
+
+## In progress / next
+- Sky tracks unlocked by eggs + animals (6+3, 14+6, 24+10), then the combined PR for branch `big-update`
