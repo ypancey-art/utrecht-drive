@@ -2,7 +2,7 @@
 // only costs the loot. Visuals and dialogs are in ui/activities.ts.
 import { namedPlace, type Place } from './jobs';
 import type { MapData, Pt } from './mapData';
-import { STAR_LEVELS, type Police } from './police';
+import { FLED, STAR_LEVELS, type Police } from './police';
 
 export type LootId = 'cheese' | 'bike' | 'cake' | 'duck';
 export interface Loot { id: LootId; icon: string; stars: 1 | 2 | 3 }
@@ -29,8 +29,7 @@ export function randomHideout(map: MapData, from: Pt, rnd: () => number = Math.r
 
 export const getawayReward = (loot: Loot) => 10 + 20 * loot.stars;
 
-/** Shaking them off only counts this far from where you took it, or waiting would win. */
-export const FLED = 120;
+export { FLED };
 
 export class Getaway {
   constructor(readonly loot: Loot, readonly hideout: Place, private from: Pt, private police: Police) {

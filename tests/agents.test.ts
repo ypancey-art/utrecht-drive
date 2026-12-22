@@ -1,7 +1,7 @@
 // Road users, police and missions, simulated without a browser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gameWorld } from './world';
+import { gameWorld, seedRandom } from './world';
 import { RoadGraph } from '../src/game/roadGraph';
 import { Traffic } from '../src/game/traffic';
 import { People } from '../src/game/people';
@@ -11,6 +11,7 @@ import { Car } from '../src/game/car';
 import { CARS, POLICE } from '../src/game/cars';
 
 test('traffic drives on the streets', async () => {
+  seedRandom(1); // the same spawns every run: a red test means traffic changed, not the dice
   const { map, world, scenery } = await gameWorld();
   const player = new Car(world, CARS[0].stats, CARS[0].dims);
   player.place(300, 100, 1, 0);

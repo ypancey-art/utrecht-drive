@@ -23,6 +23,8 @@ export const STAR_LEVELS = [40, 70, 90]; // crash meter values for 1, 2, 3 stars
 const ESCAPE_TIME = 10; // seconds out of sight to lose the police
 const SIGHT_RANGE = 70;
 const CATCH_RANGE = 7;
+/** Shaking them off only counts this far from where the chase began, or waiting would win. */
+export const FLED = 120;
 
 export class Police {
   meter = 0; // crash meter 0..100
@@ -33,6 +35,8 @@ export class Police {
   unseen = 0; // seconds the player has been out of sight
   caughtTimer = 0;
   units: Unit[] = [];
+  /** Where the running chase began. */
+  private from: { x: number; z: number } | null = null;
   /** Goes up each time you escape: the next chase sends more cars. Cools down slowly. */
   heat = 0;
   /** Seconds the current chase has lasted. */
@@ -108,6 +112,7 @@ export class Police {
     this.meter = Math.max(this.meter, STAR_LEVELS[0]);
 
     const p = player.body.translation();
+    this.from ??= { x: p.x, z: p.z };
     // One police car per star, spawned out of sight on the road network.
     while (this.units.length < this.wantedCars) this.spawn(p.x, p.z);
 
@@ -132,7 +137,7 @@ export class Police {
     this.unseen = seen ? 0 : this.unseen + dt;
     this.caughtTimer = close && Math.abs(player.speed) < 3 ? this.caughtTimer + dt : Math.max(0, this.caughtTimer - dt);
     if (this.caughtTimer > 1.2) return 'caught';
-    if (this.unseen > ESCAPE_TIME) return 'escaped';
+    if (this.unseen > ESCAPE_TIME && Math.hypot(p.x - this.from.x, p.z - this.from.z) > FLED) return 'escaped';
     return null;
   }
 
@@ -153,6 +158,7 @@ export class Police {
       u.visual.dispose();
     }
     this.units = [];
+    this.from = null;
     this.stars = 0;
     this.meter = 0;
     this.hits = 0;

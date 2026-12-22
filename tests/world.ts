@@ -197,3 +197,9 @@ export function driveTrack({ world }: Pick<World, 'world'>, t: Track, carId: str
   if (!reached) return 'did not reach the end' + flipAt;
   return flipped ? 'flipped at the end' + flipAt : '';
 }
+
+/** Makes Math.random repeatable (tests only). */
+export function seedRandom(seed: number) {
+  let s = (seed * 7919) % 2147483647 || 1;
+  Math.random = () => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
+}

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { gameWorld } from './world';
 import { autopilot } from './autopilot';
 import { RoadGraph } from '../src/game/roadGraph';
-import { Police } from '../src/game/police';
+import { Police, FLED } from "../src/game/police";
 import { Car } from '../src/game/car';
 import { CARS, POLICE } from '../src/game/cars';
 import { nearestRoad } from '../src/game/mapData';
@@ -78,5 +78,21 @@ test('a getaway is lost when caught, and won when the police lose sight', async 
   assert.equal(again.update('escaped', at[0] + 30, at[1]), null, 'waiting at the start is not escaping');
   assert.equal(again.update('escaped', at[0] + 200, at[1]), 'won');
   assert.equal(police.heat, 0, 'a getaway does not make later chases harder');
+  car.dispose();
+});
+
+test('a menu chase: standing still never counts as escaping', async () => {
+  const { world, map } = await gameWorld();
+  const car = new Car(world, CARS[0].stats, CARS[0].dims);
+  car.place(300, 100, 1, 0);
+  const police = new Police(world, new RoadGraph(map), POLICE, () => ({ sync() {}, dispose() {} }));
+  police.startChase();
+  police.update(0.1, car);
+  police.units.forEach((u) => u.car.place(-900, 800, 1, 0)); // out of sight
+  for (let i = 0; i < 150; i++) assert.notEqual(police.update(0.1, car), 'escaped');
+  car.place(300 + FLED + 20, 100, 1, 0);
+  police.units.forEach((u) => u.car.place(-900, 800, 1, 0));
+  assert.equal(police.update(0.1, car), 'escaped');
+  police.clear();
   car.dispose();
 });
