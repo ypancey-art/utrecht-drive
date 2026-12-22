@@ -5,6 +5,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels';
 import { carById } from './cars';
 import { makeHero } from '../art/peopleMeshes';
+import { clothes } from '../art/wardrobeMeshes';
+import { wearFrom } from './wardrobe';
 import type { PlayerInfo, Pose } from '../net/room';
 
 const DELAY = 160; // ms behind the newest pose
@@ -56,9 +58,11 @@ export class RemotePlayers {
     model.body.add(tag);
     model.body.visible = false;
     for (const w of model.wheels) w.visible = false;
+    model.dress?.(wearFrom(info.wear));
     this.scene.add(model.body, ...model.wheels);
     const hero = info.foot ? makeHero(this.scene) : null;
     if (hero) {
+      hero.dress(clothes(wearFrom(info.wear)));
       tag.position.y = 2.3;
       hero.root.add(tag);
       hero.root.visible = false;

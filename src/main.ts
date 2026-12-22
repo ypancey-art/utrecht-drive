@@ -45,6 +45,10 @@ import { onFoot } from './ui/onFoot';
 import { talking } from './ui/talk';
 import { pieFight } from './ui/pieFight';
 import { playFun } from './ui/playFun';
+import { indoors } from './ui/indoors';
+import { Doorways } from './game/interiors';
+import { clothes, makeTrail } from './art/wardrobeMeshes';
+import { garment, wearCode } from './game/wardrobe';
 import { Cycling } from './game/cycling';
 import { EYE } from './game/walker';
 import { activities, type Loan } from './ui/activities';
@@ -259,7 +263,7 @@ async function start() {
   let foot: ReturnType<typeof onFoot> | null = null;
   const myInfo = (): MyInfo => {
     // On foot: newer games draw a person, older ones show a scooter.
-    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true };
+    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true, wear: wearCode(progress.wear) };
     // On a bicycle: older games show a scooter.
     if (loan?.id === 'bicycle') return { nick, car: 'scooter', paint: loan.paint, bike: true };
     const spec = carById(progress.carId);
@@ -277,6 +281,9 @@ async function start() {
   let borrowed = false; // the loan is a parked car you took
   let talk: ReturnType<typeof talking> | null = null;
   let party: ReturnType<typeof pieFight> | null = null;
+  let house: ReturnType<typeof indoors> | null = null;
+  let dressedHero: unknown = null; // the walking figure that has your clothes on
+  let shoeWalk = 0;
   const cycling = new Cycling();
   let built = { id: '', paint: 0 }; // what the player's vehicle is now
   const onBicycle = () => built.id === 'bicycle';
@@ -307,6 +314,7 @@ async function start() {
     car = new Car(world, upgradedStats(spec, up), spec.dims!);
     built = { id: spec.id, paint: loan?.paint ?? spec.colors[up.paint] ?? 0 };
     model = buildCarModel(spec, built.paint);
+    model.dress?.(progress.wear);
     scene.add(model.body, ...model.wheels);
     if (pose) car.place(pose.x, pose.z, pose.dx, pose.dz);
     roofY = spec.dims!.height - groundOffset(spec.dims!.wheelR);
@@ -315,6 +323,7 @@ async function start() {
     room?.setInfo(myInfo());
   };
   const eggs = buildEggs(EGGS);
+  const trail = makeTrail(scene);
   let eggHint = 0; // when a driver was last told about a walkers' egg
   scene.add(eggs.mesh);
   buildPlayer();
@@ -530,6 +539,7 @@ async function start() {
   });
   /** Your own car again: right where you are. */
   const callCar = () => {
+    house?.leave();
     talk?.close();
     loan = null;
     borrowed = false;
@@ -574,11 +584,30 @@ async function start() {
     },
   });
   foot.provide((w) => funfair.option(w));
+  house = indoors({
+    scene, doorways: new Doorways(map, doors, walkGraph.pts), progress, save, flow,
+    walker: () => foot!.walker,
+    allowed: () => !jobs!.active && police.stars === 0 && !runner.active && !racing() && !party!.busy,
+    parcel: ([x, z]) => {
+      // They come to the door with you.
+      const p = people.placeAt('walker', x, z, 0);
+      talk!.cancel();
+      talk!.ask(p, 'parcel');
+    },
+    pies: () => party!.take(),
+    dressed: () => {
+      dressedHero = null;
+      model.dress?.(progress.wear);
+      room?.setInfo(myInfo());
+    },
+  });
+  foot.provide((w) => house!.option(w));
   /** A favour or a pie fight is going on: nothing else is offered meanwhile. */
   const occupied = () => talk!.busy || party!.busy;
   foot.provide((w) => talk!.option(w));
   /** Before a race or a chase: not on a bicycle. */
   const offBicycle = () => {
+    house!.leave();
     talk!.cancel();
     party!.stop();
     if (onBicycle()) callCar();
@@ -725,6 +754,7 @@ async function start() {
         ...(foot!.walker || borrowed ? [{ label: t('callCar'), value: 'mycar' }] : []),
         { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
       ]);
+      if (!['resume', 'album', 'grade', 'earn'].includes(choice as string)) house!.leave();
       if (choice === 'mycar') callCar();
       if (choice === 'chase' || choice === 'garage') foot!.stop();
       if (choice === 'garage' && borrowed) callCar(); // the garage is about your own car
@@ -815,7 +845,7 @@ async function start() {
   soundIcons();
 
   const input = new Input($('touch'));
-  input.onReset = () => !isOpen() && (foot!.walker ? foot!.stop() : skyRace.racing ? skyRace.reset() : streetRace!.racing ? streetRace!.reset() : spawn());
+  input.onReset = () => !isOpen() && (house!.active ? house!.leave() : foot!.walker ? foot!.stop() : skyRace.racing ? skyRace.reset() : streetRace!.racing ? streetRace!.reset() : spawn());
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !isOpen()) openMenu();
   });
@@ -912,6 +942,17 @@ async function start() {
     last = now;
     const paused = isOpen();
     let throttleNow = 0;
+
+    // Indoors the city waits: only the room moves and is drawn.
+    if (house!.active) {
+      acc = 0;
+      const view = house!.frame(dt, input.read(), window.innerWidth / window.innerHeight);
+      sound.updateEngine(0, 0, false);
+      room?.setPose(null); // the others see you go in
+      renderer.render(view.scene, view.camera);
+      requestAnimationFrame(frame);
+      return;
+    }
 
     if (!paused) {
       acc += dt;
@@ -1118,6 +1159,16 @@ async function start() {
       talk!.update(dt, here.x, here.z, !w);
       party!.update(dt);
       funfair.update(dt, w);
+      house!.outside(dt, here.x, here.z);
+      if (w && foot!.hero !== dressedHero) (dressedHero = foot!.hero), foot!.hero!.dress(clothes(progress.wear));
+      // Silly shoes squeak, or leave a trail.
+      const silly = w && !w.airborne ? garment(progress.wear.shoes)?.extra : undefined;
+      if (silly && (shoeWalk += w!.speed * dt) > 1.1) {
+        shoeWalk = 0;
+        if (silly === 'squeak') sound.boing(3);
+        else trail.drop(w!.x, w!.y - EYE + 0.05, w!.z);
+      }
+      trail.update(dt);
       skyRace.frame(busy || !free || !!w || !!runner.active || streetRace!.racing);
       streetRace!.frame(free && !w && !runner.active && !skyRace.racing && !busy && !car.sinking);
       jobs!.frame(dt, free && !w && !runner.active && !racing() && !busy && !car.sinking, !w && !runner.active && !racing() && police.stars === 0);
@@ -1325,7 +1376,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, input: () => input };
+  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, house, input: () => input };
 }
 
 start().catch((err) => {

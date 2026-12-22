@@ -350,6 +350,7 @@ export function makeHero(scene: THREE.Scene) {
   let figure: THREE.Object3D | null = null, mixer: THREE.AnimationMixer | null = null;
   let playing: THREE.AnimationAction | null = null;
   let actFor = 2;
+  let worn: THREE.Object3D | null = null;
   const actions = new Map<string, THREE.AnimationAction>();
   if (kit) {
     figure = cloneSkinned(kit.figures[1 % kit.figures.length]);
@@ -359,11 +360,17 @@ export function makeHero(scene: THREE.Scene) {
     mixer = new THREE.AnimationMixer(figure);
     for (const [name, clip] of kit.clips) actions.set(name, mixer.clipAction(clip));
   } else root.add(mesh(upperBody(0.85, 0xd94a3a, SKIN[0], HAIR[1])));
+  const block = figure ? null : (root.children[0] as THREE.Mesh);
   scene.add(root);
   const emote = emoter(figure, root.children[0]);
   let act: Emote | null = null;
   return {
     root,
+    /** Puts clothes on (replacing what was worn). */
+    dress(clothes: THREE.Object3D) {
+      worn?.removeFromParent();
+      root.add((worn = clothes));
+    },
     /** Play a reaction for a few seconds. */
     emote(name: Emote['name'], seconds = 2.2) {
       act = { name, t: 0 };
@@ -388,6 +395,7 @@ export function makeHero(scene: THREE.Scene) {
     dispose() {
       mixer?.stopAllAction();
       figure?.removeFromParent();
+      block?.geometry.dispose();
       scene.remove(root);
     },
   };

@@ -1,6 +1,8 @@
 // The scooter and the motorbike: low-poly, built from a few shared shapes, with a rider in a helmet.
 import * as THREE from 'three';
 import { groundOffset } from '../game/car';
+import { garment, type Wear } from '../game/wardrobe';
+import { hatMesh } from './wardrobeMeshes';
 import type { CarSpec } from '../game/cars';
 import type { CarModel } from './carModels';
 
@@ -87,6 +89,7 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
     wheelOutset: 0,
     mount,
     seated: (on) => (rider.visible = on),
+    dress: dresser(rider, shirt, hx - 0.02, hy + 0.22),
     animate(speed, steer) {
       const target = -Math.max(-0.6, Math.min(0.6, Math.atan((speed * speed * Math.tan(steer)) / (d.wheelbase * 9.81))));
       roll += (target - roll) * 0.15;
@@ -189,6 +192,7 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
     wheelOutset: 0,
     mount,
     seated: (on) => (rider.visible = on),
+    dress: dresser(rider, shirt, -0.07, 1.83),
     animate(speed, steer) {
       const target = -Math.max(-0.3, Math.min(0.3, Math.atan((speed * speed * Math.tan(steer)) / (d.wheelbase * 9.81))));
       roll += (target - roll) * 0.15;
@@ -202,5 +206,18 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
     setOpacity: (v) => {
       for (const m of all) (m.transparent = v < 1), (m.opacity = v);
     },
+  };
+}
+
+/** Your hat on the rider's head, your colour on their back. */
+function dresser(rider: THREE.Group, shirt: THREE.MeshStandardMaterial, x: number, y: number) {
+  const usual = shirt.color.getHex();
+  let hat: THREE.Object3D | null = null;
+  return (wear: Wear) => {
+    hat?.removeFromParent();
+    hat = hatMesh(wear.hat, 0.4);
+    hat.position.set(x, y, 0);
+    rider.add(hat);
+    shirt.color.setHex(garment(wear.outfit)?.color ?? usual);
   };
 }

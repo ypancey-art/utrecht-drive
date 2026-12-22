@@ -1,4 +1,5 @@
 import type { CarUpgrades } from './cars';
+import { SLOTS, garment, type Wear } from './wardrobe';
 import { ANIMALS, EGGS, type AnimalId } from './eggs';
 
 export type Grade = 'g3' | 'g4' | 'g5' | 'g6' | 'g7' | 'g8' | 'vo1' | 'vo3';
@@ -23,11 +24,13 @@ export interface Progress {
   skyBest: number[]; // best time (s) on each sky track, 0 = not finished yet
   raceBest: number[]; // best finishing place in each street race, 0 = never finished
   spots: string[]; // secret stunt spots found
+  clothes: string[]; // bought in the shops
+  wear: Wear; // what you have on
 }
 
 const KEY = 'utrecht-drive-progress';
 const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper', 'scooter', 'motorbike'];
-const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0], raceBest: [0, 0, 0, 0], spots: [], jobBest: [0, 0, 0, 0] });
+const fresh = (): Progress => ({ grade: null, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0], raceBest: [0, 0, 0, 0], spots: [], clothes: [], wear: { hat: null, outfit: null, shoes: null }, jobBest: [0, 0, 0, 0] });
 
 /** Saved in this browser only (profiles come later). */
 export function loadProgress(): Progress {
@@ -65,7 +68,13 @@ export function clean(raw: unknown): Progress {
   // Never more hatched than there are animals: an egg whose animal got lost hatches again.
   const eggsHatched = Math.min(num(p.eggsHatched), eggsFound.length, Object.values(animals).reduce((a, b) => a + b, 0));
   const times = Array.isArray(p.skyBest) ? p.skyBest : [];
+  const bought = [...new Set(strings(p.clothes))].filter((id) => garment(id));
+  const worn = (p.wear && typeof p.wear === 'object' ? p.wear : {}) as Record<string, unknown>;
+  const wear: Wear = { hat: null, outfit: null, shoes: null };
+  for (const slot of SLOTS) if (bought.includes(worn[slot] as string) && garment(worn[slot] as string)!.slot === slot) wear[slot] = worn[slot] as string;
   return {
+    clothes: bought,
+    wear,
     jobBest: [0, 1, 2, 3].map((i) => num(Array.isArray(p.jobBest) ? p.jobBest[i] : 0)),
     raceBest: [0, 1, 2, 3].map((i) => Math.min(4, num(Array.isArray(p.raceBest) ? p.raceBest[i] : 0))),
     spots: [...new Set(strings(p.spots))].slice(0, 40),
