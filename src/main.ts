@@ -314,6 +314,7 @@ async function start() {
     room?.setInfo(myInfo());
   };
   const eggs = buildEggs(EGGS);
+  let eggHint = 0; // when a driver was last told about a walkers' egg
   scene.add(eggs.mesh);
   buildPlayer();
 
@@ -930,7 +931,12 @@ async function start() {
         streetRace!.step(world.timestep);
         if (!car.sinking) {
           if (!w) drive(Math.abs(car.speed) * world.timestep);
-          const egg = collect(progress, w ?? car.body.translation());
+          const at = w ?? car.body.translation();
+          const egg = collect(progress, at, !!w || onBicycle());
+          if (!egg && !w && !onBicycle() && performance.now() - eggHint > 8000 && EGGS.some((e, i) => e.foot && !progress.eggsFound.includes(i) && Math.hypot(e.x - at.x, e.z - at.z) < 7)) {
+            eggHint = performance.now();
+            toast(t('eggFoot'), 3);
+          }
           if (egg) {
             save();
             showRider();

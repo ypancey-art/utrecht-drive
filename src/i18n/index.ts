@@ -276,6 +276,7 @@ const nl = {
   pieStart: 'Taartengevecht!',
   pieEnd: 'Wat een knoeiboel! {s} treffers, +{n} 🪙',
   pieAsk: '🥧 Taartengevecht!',
+  eggFoot: '🥚 Dit ei kun je alleen lopend of op de fiets pakken!',
 };
 type Dict = Record<keyof typeof nl, string>;
 const en: Dict = {
@@ -555,6 +556,7 @@ const en: Dict = {
   pieStart: 'Pie fight!',
   pieEnd: 'What a mess! {s} hits, +{n} 🪙',
   pieAsk: '🥧 Pie fight!',
+  eggFoot: '🥚 You can only get this egg on foot or by bike!',
 };
 const dictionaries = { nl, en };
 const GRADE_NAMES = {

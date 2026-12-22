@@ -1,9 +1,9 @@
-// Egg hunt: 30 eggs at fixed places; one at a time hatches on the car roof by driving.
+// Egg hunt: 40 eggs at fixed places; one at a time hatches on the car roof by driving.
 import type { Progress } from './progress';
 
 export type Rarity = 'easy' | 'medium' | 'rare';
 /** Where an egg is: y is the height of the car's centre when it picks the egg up. */
-export interface Egg { x: number; y: number; z: number; rarity: Rarity }
+export interface Egg { x: number; y: number; z: number; rarity: Rarity; foot?: boolean } // foot: only walkers and cyclists
 
 const at = (rarity: Rarity, y: number, list: [number, number][]) => list.map(([x, z]): Egg => ({ x, y, z, rarity }));
 
@@ -18,6 +18,9 @@ export const EGGS: Egg[] = [
   { x: 101.7, y: 9.3, z: 28.9, rarity: 'rare' },
   { x: -150.3, y: 4.2, z: 21.9, rarity: 'rare' },
   { x: 530.1, y: 4.2, z: 300, rarity: 'rare' },
+  // Only on foot or by bicycle: playgrounds, courtyards and narrow paths.
+  ...at('easy', 0.7, [[-374.6, 119.5], [155.8, -527.8], [309.8, -414.3], [564.7, -170.8]]).map((e) => ({ ...e, foot: true })),
+  ...at('medium', 0.7, [[-158, -159.8], [466.2, -120.7], [-305.7, 573.6], [-301.3, 227.1], [593, 463.9], [-398.3, -306.9]]).map((e) => ({ ...e, foot: true })),
 ];
 
 export const PICKUP_RADIUS = 3;
@@ -42,9 +45,9 @@ export const POOLS: Record<Rarity, AnimalId[]> = {
 export const hatching = (p: Progress): Egg | null => EGGS[p.eggsFound[p.eggsHatched]] ?? null;
 
 /** Picks up any egg the car touches; returns it, or null. */
-export function collect(p: Progress, pos: { x: number; y: number; z: number }): Egg | null {
+export function collect(p: Progress, pos: { x: number; y: number; z: number }, onFoot = false): Egg | null {
   for (let i = 0; i < EGGS.length; i++)
-    if (touches(EGGS[i], pos) && !p.eggsFound.includes(i)) {
+    if (touches(EGGS[i], pos) && !p.eggsFound.includes(i) && (onFoot || !EGGS[i].foot)) {
       p.eggsFound.push(i);
       return EGGS[i];
     }
