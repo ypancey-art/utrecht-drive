@@ -131,7 +131,7 @@ export class Car {
       this.vehicle.setWheelBrake(i, input.handbrake && !front ? s.brakeForce * 2 : brake);
       this.vehicle.setWheelSideFrictionStiffness(i, input.handbrake && !front ? 0.35 : 1);
     }
-    this.vehicle.updateVehicle(dt);
+    this.vehicle.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS); // not the walker
     if (input.handbrake && !this.grounded) this.airTrick(input, dt);
   }
 

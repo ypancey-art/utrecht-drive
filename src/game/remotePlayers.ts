@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels';
 import { carById } from './cars';
+import { makeHero } from '../art/peopleMeshes';
 import type { PlayerInfo, Pose } from '../net/room';
 
 const DELAY = 160; // ms behind the newest pose
@@ -19,6 +20,8 @@ interface Snap { t: number; pose: Pose }
 interface Remote {
   info: PlayerInfo;
   model: CarModel;
+  /** Set while they walk: drawn instead of the car. */
+  hero: ReturnType<typeof makeHero> | null;
   tag: THREE.Sprite;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
@@ -54,9 +57,15 @@ export class RemotePlayers {
     model.body.visible = false;
     for (const w of model.wheels) w.visible = false;
     this.scene.add(model.body, ...model.wheels);
+    const hero = info.foot ? makeHero(this.scene) : null;
+    if (hero) {
+      tag.position.y = 2.3;
+      hero.root.add(tag);
+      hero.root.visible = false;
+    }
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -50, 0));
     const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.length / 2, 0.4, d.width / 2).setFriction(0.4), body);
-    this.list.set(info.id, { info, model, tag, body, collider, snaps: [], spin: 0, x: 0, z: 0, visible: false, ghost: 0, parked: true });
+    this.list.set(info.id, { info, hero, model, tag, body, collider, snaps: [], spin: 0, x: 0, z: 0, visible: false, ghost: 0, parked: true });
   }
 
   /** Car or paint changed: rebuild that car. */
@@ -73,6 +82,7 @@ export class RemotePlayers {
     this.scene.remove(r.model.body, ...r.model.wheels);
     disposeCarModel(r.model); // the tag's material goes with it, its texture below
     r.tag.material.map?.dispose();
+    r.hero?.dispose();
     this.world.removeRigidBody(r.body);
     this.list.delete(id);
   }
@@ -128,7 +138,8 @@ export class RemotePlayers {
         r.parked = false;
         continue;
       }
-      if (r.ghost > 0) {
+      if (r.info.foot) r.collider.setEnabled(false); // you can't bump someone on foot
+      else if (r.ghost > 0) {
         r.ghost -= dt;
         if (r.ghost <= 0) r.collider.setEnabled(true);
       }
@@ -142,9 +153,17 @@ export class RemotePlayers {
     for (const r of this.list.values()) {
       const ok = this.sample(r);
       r.visible = ok;
-      r.model.body.visible = ok;
-      for (const w of r.model.wheels) w.visible = ok;
+      const driving = ok && !r.hero;
+      r.model.body.visible = driving;
+      for (const w of r.model.wheels) w.visible = driving;
+      if (r.hero) r.hero.root.visible = ok;
       if (!ok) continue;
+      if (r.hero) {
+        const p = r.model.body.position, q = r.model.body.quaternion;
+        const speed = r.snaps[r.snaps.length - 1].pose[7];
+        r.hero.update(dt, p.x, p.y - 0.6, p.z, -2 * Math.atan2(q.y, q.w), speed, p.y > 2 && speed < 0);
+        continue;
+      }
       const last = r.snaps[r.snaps.length - 1].pose;
       const spec = carById(r.info.car), d = spec.dims!;
       r.spin += (last[7] * dt) / d.wheelR;
