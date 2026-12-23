@@ -261,6 +261,13 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - **Menus**: `src/ui/menu.ts` (tiles, start screen, characters, key overview), `src/ui/bigMap.ts`, looks in `src/theme.css` (positions stay in `style.css`). A button with class `esc` is what Escape does.
 - **Keys**: one table in `src/game/keys.ts`, used by the code, the overview (F1 or ?) and the letters on the tiles. Add a key there; `tests/keys.test.ts` checks for clashes.
 
+## Real motorbikes (2026-12-23)
+- `src/game/bike.ts` (`BikeRide`, `car.ride`) is the one truth for scooter, motorbike and bicycle; `src/art/bikeModel.ts` only draws it. Two tyres in one line; the hidden body is kept square on the surface and the bike leans over it by atan(v x turning / g), at most about 46 degrees (steering is limited to match; stunt tracks allow more, recognised by their friction 0)
+- Landings are judged against the slope: more than 35 degrees of roll, 45 of pitch, 55 of skid (or a very hard drop or knock) = a real fall. Falling: body lies down and slides, the rider (`src/art/tumble.ts`) tumbles, after 1.8 s (bicycle 1.5 s) upright on a level, dry, free spot off the rails (`safeSpot`, `mapGround`). There is nothing in between
+- Before: a box 1.4 m wide on four hidden wheels, and no rule at all for bad landings. It bounced back onto its wheels with the rider still on, or lay there until the 2 s reset for upside-down cars
+- Tests: `tests/bikeRide.test.ts`, rides over the dyke in `tests/dyke.ts` (prints the share of clean landings)
+- Not tried by hand: how it feels to a child, a real phone, falls in play-together over the real relay
+
 ## In progress / next
-- PR for branch `people-and-bicycles`
+- PR for branch `real-motorbikes`
 - Not tried by hand: how the races and walking feel to a child, play-together with someone on foot

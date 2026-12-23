@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { CarDims, CarSpec } from '../game/cars';
 import { groundOffset } from '../game/car';
-import { buildBikeModel } from './bikeModel';
+import { buildBikeModel, type RidePose } from './bikeModel';
 import type { Wear } from '../game/wardrobe';
 
 // Cars come from "Generic passenger car pack" by Comrade1280 (CC BY 4.0), one GLB with
@@ -14,7 +14,7 @@ export interface CarModel {
   wheels: THREE.Object3D[]; // front-left, front-right, rear-left, rear-right
   /** How far the visual wheels sit outside the physics wheel position (m). */
   mount?: THREE.Object3D; // where the egg or animal rides (bikes; cars: the roof)
-  animate?(speed: number, steer: number): void; // bikes: lean, steer and turn the wheels
+  animate?(speed: number, steer: number, dt?: number, ride?: RidePose): void; // bikes: lean, steer and turn the wheels
   seated?(on: boolean): void; // bikes: with or without a rider
   dress?(wear: Wear, who: string): void; // bikes: the clothes you can see on the rider
   wheelOutset: number;

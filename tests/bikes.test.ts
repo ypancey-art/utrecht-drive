@@ -17,7 +17,7 @@ test('bikes stay upright through hard steering at full speed', async () => {
       }
 });
 
-test('bikes manage the free loops and ramps (all but the scooter on one roof jump)', async () => {
+test('bikes manage the free loops and ramps', async () => {
   const w = await gameWorld();
   const failed: string[] = [];
   for (const b of bikes)
@@ -30,7 +30,7 @@ test('bikes manage the free loops and ramps (all but the scooter on one roof jum
       const err = driveLoop(w, l, b.id);
       if (err) failed.push(`${b.id} loop ${l.x},${l.z}: ${err}`);
     }
-  assert.deepEqual(failed, ['scooter kick -640,-176']);
+  assert.deepEqual(failed, []);
 });
 
 test('saves with and without bikes load', () => {
