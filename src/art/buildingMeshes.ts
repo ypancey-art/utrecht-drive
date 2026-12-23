@@ -178,7 +178,7 @@ export function buildBuildings(list: Building[], lod3d?: { pos: Int16Array; idx:
       W.acc.push(accB[0], accB[1], accB[2], seed);
       W.top.push(top);
     };
-    const bays = (len: number) => (len < style.bay * 0.62 ? 0 : Math.max(1, Math.round(len / style.bay)));
+    const bays = (len: number) => (len < 1 ? 0 : Math.max(1, Math.round(len / style.bay)));
     const storeys = (h: number) => Math.max(1, Math.round(h / style.floor));
 
     if (b.lod && lod3d) {

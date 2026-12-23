@@ -4,9 +4,9 @@ export const palette = {
   ground: 0x8fc258,
   green: 0x72b84c,
   water: 0x19c3d6,
-  road: 0x5d6070,
+  road: 0x6b6a70,
   pavement: 0xe3d3b4,
-  marking: 0xffffff,
+  marking: 0xfffdf2,
   path: 0xf0cf8e,
   cycle: 0xd8503f, // red asphalt bike paths ("rood fietspad"), matched to Mapillary photos
   ballast: 0xa8977f,

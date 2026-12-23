@@ -79,16 +79,17 @@ export class RoadGrid {
 }
 
 /** Buildings by grid cell, to keep trees out of walls. */
-class BuildingGrid {
-  private cells = new Map<string, Pt[][]>();
+export class BuildingGrid {
+  private cells = new Map<string, { pts: Pt[]; x0: number; x1: number; z0: number; z1: number }[]>();
   private cell = 25;
   constructor(map: MapData) {
     for (const { pts } of map.buildings) {
       const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+      const item = { pts, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
       for (let x = Math.floor(Math.min(...xs) / this.cell); x <= Math.floor(Math.max(...xs) / this.cell); x++)
         for (let z = Math.floor(Math.min(...zs) / this.cell); z <= Math.floor(Math.max(...zs) / this.cell); z++) {
           const k = `${x},${z}`;
-          (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(pts);
+          (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(item);
         }
     }
   }
@@ -98,7 +99,9 @@ class BuildingGrid {
     const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
     for (let dx = -1; dx <= 1; dx++)
       for (let dz = -1; dz <= 1; dz++)
-        for (const pts of this.cells.get(`${cx + dx},${cz + dz}`) ?? []) {
+        for (const { pts, x0, x1, z0, z1 } of this.cells.get(`${cx + dx},${cz + dz}`) ?? []) {
+          // Its bounding box is already further away than the nearest wall so far.
+          if (Math.max(x0 - x, x - x1, z0 - z, z - z1) > best) continue;
           let d = Infinity;
           for (let i = 0; i < pts.length - 1; i++) {
             const [ax, az] = pts[i], [bx, bz] = pts[i + 1];

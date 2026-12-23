@@ -7,8 +7,8 @@ import type { Tree } from '../game/scenery';
 
 /** Bright toy city: warm sun, cool blue shadows, a deep blue sky with fat white clouds. */
 export const look = {
-  sunDir: [0.5, 0.62, 0.42], sun: 0xffe9c0, sunPower: 3.5,
-  shade: 0x9cc2ff, bounce: 0xd6c08e, shadePower: 1.95, // light from the sky (colours the shadows) and from the ground
+  sunDir: [0.5, 0.62, 0.42], sun: 0xffe9c0, sunPower: 3.3,
+  shade: 0x9cc2ff, bounce: 0xe0c4d8, shadePower: 2.25, // light from the sky (colours the shadows) and from the ground
   zenith: 0x1c86f2, horizon: 0xbdeafc, glow: 0xfff3c4,
   saturation: 1.14, exposure: 1, cloud: 0xffffff, cloudShade: 0xa9c6f5,
 };
@@ -144,7 +144,7 @@ export const noiseTexture = (() => {
       }
     for (let k = 0; k < 46; k++) { // dots: little flowers
       const cx = Math.floor(rnd() * N), cy = Math.floor(rnd() * N), v = 130 + Math.floor(rnd() * 125);
-      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [2, 1], [0, 2], [1, 2], [2, 2]]) d[(((cy + dy) % N) * N + ((cx + dx) % N)) * 4 + 2] = v;
+      for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) if (dx * dx + dy * dy < 11) d[(((cy + dy + N) % N) * N + ((cx + dx + N) % N)) * 4 + 2] = v;
     }
     tex = new THREE.DataTexture(d, N, N);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -163,7 +163,7 @@ export const MASK_HALF = 800; // m: the shadow picture covers -800..800
 export function bakeShadows(map: MapData, trees: Tree[], size: number) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
-  const g = c.getContext('2d')!;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
   g.fillStyle = '#ffffff';
   g.fillRect(0, 0, size, size);
   const k = size / (MASK_HALF * 2), X = (v: number) => (v + MASK_HALF) * k;
@@ -176,14 +176,14 @@ export function bakeShadows(map: MapData, trees: Tree[], size: number) {
     g.closePath();
   };
   for (const b of map.buildings) {
+    if (b.h < 3) continue;
     const h = b.eave ? (b.eave + (b.ridge ?? b.eave)) / 2 : b.h, sx = dx * h, sz = dz * h;
     g.beginPath();
     for (let i = 0; i < b.pts.length - 1; i++) {
       const p = b.pts[i], q = b.pts[i + 1];
-      const quad: Pt[] = [p, q, [q[0] + sx, q[1] + sz], [p[0] + sx, p[1] + sz]];
-      // Same turning direction for every piece, so they add up instead of cutting holes.
-      if ((q[0] - p[0]) * sz - (q[1] - p[1]) * sx < 0) quad.reverse();
-      poly(quad);
+      // Only walls turned one way: together with the far end that covers the whole shadow, and
+      // all pieces wind the same way, so they add up instead of cutting holes.
+      if ((q[0] - p[0]) * sz - (q[1] - p[1]) * sx > 0) poly([p, q, [q[0] + sx, q[1] + sz], [p[0] + sx, p[1] + sz]]);
     }
     g.fill();
   }
@@ -195,13 +195,12 @@ export function bakeShadows(map: MapData, trees: Tree[], size: number) {
   }
   // Soft dark edges where walls and trunks meet the ground.
   g.strokeStyle = '#ff00ff';
-  g.lineJoin = 'round';
-  for (const [w, a] of [[5, 0.16], [2.6, 0.22], [1.2, 0.28]]) {
+  const feet = new Path2D();
+  for (const b of map.buildings) b.pts.forEach(([x, z], i) => (i ? feet.lineTo(X(x), X(z)) : feet.moveTo(X(x), X(z))));
+  for (const [w, a] of [[4.4, 0.24], [1.6, 0.36]]) {
     g.globalAlpha = a;
     g.lineWidth = w * k;
-    g.beginPath();
-    for (const b of map.buildings) poly(b.pts);
-    g.stroke();
+    g.stroke(feet);
   }
   g.fillStyle = '#ff00ff';
   for (const [r, a] of [[1, 0.2], [0.55, 0.25]]) {

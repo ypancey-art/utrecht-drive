@@ -18,6 +18,8 @@ import { RoadGraph } from './game/roadGraph';
 import { Police, STAR_LEVELS } from './game/police';
 import { sound } from './audio/sound';
 import { tileStatic } from './art/tiles';
+import { decorSteps } from './game/decor';
+import { buildDecor } from './art/decorMeshes';
 import { applyStreetLooks } from './game/streetLooks';
 import { People } from './game/people';
 import { Doors } from './game/doors';
@@ -188,6 +190,9 @@ async function start() {
   tileStatic(statics);
   mark('tiles');
   scene.add(statics);
+  // Flowers, gnomes, bunting, murals, balloons: nothing you can bump into. Fewer on weak devices.
+  const decor = buildDecor(decorSteps(map, scenery.grid, scenery.trees, water, weak ? 0.6 : 1), weak);
+  scene.add(decor.group);
 
   // --- Physics & world logic ---
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -1317,6 +1322,7 @@ async function start() {
     }
 
     sky.update(camera, now / 1000);
+    decor.update(now / 1000, p.x, p.z);
     frameNo++;
     if (frameNo % 2 === 0 || firstFrame) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
@@ -1392,7 +1398,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, house, games, input: () => input };
+  (window as unknown as { game: unknown }).game = { decor, renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, house, games, input: () => input };
 }
 
 start().catch((err) => {

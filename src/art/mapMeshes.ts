@@ -334,8 +334,14 @@ function waterHole(map: MapData, water: WaterMap): THREE.Group {
     return !(water.contains(mx + nx, mz + nz) && water.contains(mx - nx, mz - nz));
   });
   const banks = walls(edges, BED_Y, 0.02);
+  if (banks) {
+    // Sandy stone at the rim, warm brick towards the water.
+    const y = banks.getAttribute('position'), c = new Float32Array(y.count * 3), top = new THREE.Color(0xf2dcb4), low = new THREE.Color(palette.bank).multiplyScalar(0.8);
+    for (let i = 0; i < y.count; i++) (y.getY(i) > -1 ? top : low).toArray(c, i * 3);
+    banks.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  }
   g.add(bed, surface);
-  if (banks) g.add(new THREE.Mesh(banks, new THREE.MeshLambertMaterial({ color: palette.bank, side: THREE.DoubleSide })));
+  if (banks) g.add(new THREE.Mesh(banks, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   return g;
 }
 
@@ -423,6 +429,21 @@ export function buildMapMeshes(map: MapData, grid: RoadGrid, water: WaterMap, dy
   const E = 1000;
   ground.add([-E, 0, -E, E, 0, E, E, 0, -E, -E, 0, -E, -E, 0, E, E, 0, E], palette.ground, [0.8, 0, 0, 0.35]);
   paint(polygons([...map.green, ...map.woods]), palette.green, [1, 0, 0, 1]);
+  // A paved square with big painted dots around the shops, instead of a lawn.
+  const shops = map.buildings.filter((b) => b.look === 'shops');
+  paint(ribbons(shops.map((b) => ({ pts: b.pts, width: 15 }))), palette.pavement, [0, 0.3, 1, 0]);
+  const dots: number[][] = RAINBOW.map(() => []);
+  shops.forEach((b, n) => {
+    for (let i = 1; i < b.pts.length; i++) {
+      const [ax, az] = b.pts[i - 1], [bx, bz] = b.pts[i], len = Math.hypot(bx - ax, bz - az);
+      for (let d = 2; d < len; d += 3.4)
+        for (const side of [-1, 1]) {
+          const o = side * (3 + 2.6 * Math.abs(Math.sin(d * 1.7 + i))), x = ax + ((bx - ax) * d) / len - ((bz - az) / len) * o, z = az + ((bz - az) * d) / len + ((bx - ax) / len) * o, r = 0.45 + 0.45 * Math.abs(Math.sin(d * 5.1));
+          for (let k = 0; k < 10; k++) dots[(n + Math.floor(d)) % 6].push(x, 0, z, x + Math.cos(k * 0.6283) * r, 0, z + Math.sin(k * 0.6283) * r, x + Math.cos((k + 1) * 0.6283) * r, 0, z + Math.sin((k + 1) * 0.6283) * r);
+        }
+    }
+  });
+  dots.forEach((d, i) => ground.add(d, RAINBOW[i], [0, 0.4, 0.6, 0]));
   paint(ribbons(map.roads.filter((r) => !r.drivable && r.kind !== 'cycleway')), palette.path, [0, 0.4, 0.8, 0]);
   paint(ribbons(map.roads.filter((r) => !r.drivable && r.kind === 'cycleway')), palette.cycle, [0, 0.8, 0, 0]);
   add(railways(map.rails, dyke));
