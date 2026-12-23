@@ -53,7 +53,7 @@ export class Minimap {
   }
 
   /** px, pz: car position; heading: angle of the car's forward direction (atan2(fz, fx)). */
-  draw(px: number, pz: number, heading: number, players: [number, number, string, string][] = []) {
+  draw(px: number, pz: number, heading: number, players: [number, number, string, string][] = [], doors: [number, number][] = [], extra: [number, number, string][] = []) {
     const g = this.ctx, d = this.dpr, R = (SIZE / 2) * d, s = R / RANGE;
     const sn = Math.sin(heading), cs = Math.cos(heading);
     // World (x, z) to screen: forward is up, right is right.
@@ -108,11 +108,24 @@ export class Minimap {
       g.stroke();
     }
 
+    // Front doors you can go through (on foot).
+    g.fillStyle = '#ffd23b';
+    g.strokeStyle = '#1d2330';
+    g.lineWidth = d;
+    for (const [x, z] of doors) {
+      const [sx, sy] = toScreen(x, z);
+      if (Math.hypot(sx - R, sy - R) > R - 6 * d) continue;
+      g.beginPath();
+      g.rect(sx - 2.5 * d, sy - 3.5 * d, 5 * d, 7 * d);
+      g.fill();
+      g.stroke();
+    }
+
     g.font = `${14 * d}px system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = '#fff';
-    for (const [x, z, icon] of this.spots) {
+    for (const [x, z, icon] of [...extra, ...this.spots]) {
       const [sx, sy] = toScreen(x, z);
       if (Math.hypot(sx - R, sy - R) < R - 8 * d) g.fillText(icon, sx, sy);
     }

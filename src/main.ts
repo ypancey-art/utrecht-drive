@@ -48,7 +48,9 @@ import { playFun } from './ui/playFun';
 import { indoors } from './ui/indoors';
 import { partyGames } from './ui/partyGames';
 import type { Msg } from './game/party';
-import { Doorways } from './game/interiors';
+import { Walker } from './game/walker';
+import { Doorways, SHOPS } from './game/interiors';
+import { shopIcon } from './art/doorMeshes';
 import { makeTrail } from './art/wardrobeMeshes';
 import { garment, wearCode } from './game/wardrobe';
 import { characterCode } from './game/characters';
@@ -558,11 +560,12 @@ async function start() {
   });
   /** A cake stall: the first path spot near each of these places. */
   const stallAt = ([x, z]: [number, number]) => walkGraph.pts[walkGraph.nearest(x, z)];
+  const stalls = [map.stations[0]?.p ?? [0, 0], [-258, 290] as [number, number], [-4, 248] as [number, number]].map(stallAt);
   party = pieFight({
     scene, world, people, progress, save,
     walker: () => foot!.walker,
     heroEmote: (name) => foot!.hero?.emote(name, name === 'throw' ? 0.5 : 2),
-    stalls: [map.stations[0]?.p ?? [0, 0], [-258, 290] as [number, number], [-4, 248] as [number, number]].map(stallAt),
+    stalls,
     free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing() && !talk!.busy,
   });
   foot.provide((w) => party!.option(w));
@@ -577,7 +580,7 @@ async function start() {
   });
   foot.provide((w) => funfair.option(w));
   house = indoors({
-    scene, doorways: new Doorways(map, doors, walkGraph.pts), progress, save, flow,
+    scene, doorways: new Doorways(map, doors, walkGraph.pts, (x, z) => !Walker.fits(world, x, 0, z)), progress, save, flow,
     walker: () => foot!.walker,
     allowed: () => !jobs!.active && police.stars === 0 && !runner.active && !racing() && !party!.busy && !games?.busy,
     parcel: ([x, z]) => {
@@ -617,6 +620,21 @@ async function start() {
     hide: (ids) => (remotes.hidden = ids),
     heroEmote: (name) => foot!.hero?.emote(name, name === 'throw' ? 0.5 : 2),
   });
+  SHOPS.forEach((_, i) => {
+    const at = house!.shopAt(i);
+    if (at) minimap.addSpot(at[0], at[1], shopIcon(i));
+  });
+  const fun: [number, number, string][] = [...stalls.map(([x, z]): [number, number, string] => [x, z, '🥧']), ...funfair.tramps.map((p): [number, number, string] => [p.x, p.z, '🤸'])];
+  /** On foot the round map also shows what you can do close by: a few of each. */
+  const aroundYou = (x: number, z: number) => {
+    const few = (list: [number, number, string][], n: number) =>
+      list.filter(([a, b]) => Math.hypot(a - x, b - z) < 160).sort((p, q) => Math.hypot(p[0] - x, p[1] - z) - Math.hypot(q[0] - x, q[1] - z)).slice(0, n);
+    return [
+      ...few(foot!.bikes().map((b): [number, number, string] => [b.x, b.z, '🚲']), 3),
+      ...few(fun, 3),
+      ...(occupied() ? [] : few(people.list.filter((p) => p.quest && p.down <= 0).map((p): [number, number, string] => [p.x, p.z, '❗']), 3)),
+    ];
+  };
   /** A favour or a pie fight is going on: nothing else is offered meanwhile. */
   const occupied = () => talk!.busy || party!.busy || !!games?.busy;
   foot.provide((w) => talk!.option(w));
@@ -1133,7 +1151,7 @@ async function start() {
         const bumping = w || onBicycle() || car.sinking || cp.y > 3 ? 0 : car.speed; // a bicycle hurts nobody
         people.update(dt, here.x, here.z, bumping, heading);
         trees.update(dt, here.x, here.z, bumping);
-        if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()]);
+        if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()], w ? house!.doors(here.x, here.z, 90) : [], w ? aroundYou(here.x, here.z) : []);
       }
 
       // Stunt spots, things to smash, city events (only when nothing else is going on).
@@ -1182,7 +1200,12 @@ async function start() {
       party!.update(dt);
       funfair.update(dt, w);
       games!.update(dt);
-      house!.outside(dt, here.x, here.z);
+      house!.outside(dt, here.x, here.z, !!w);
+      if (w && !progress.doorTip) {
+        progress.doorTip = true;
+        save();
+        toast(t('doorTip'), 5);
+      }
       if (w && foot!.hero !== dressedHero) (dressedHero = foot!.hero), foot!.hero!.dress(progress.wear, progress.who);
       // Silly shoes squeak, or leave a trail.
       const silly = w && !w.airborne ? garment(progress.wear.shoes)?.extra : undefined;
