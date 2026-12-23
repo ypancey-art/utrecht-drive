@@ -58,7 +58,8 @@ export class Traffic {
 
   /** Drives every car one physics step. */
   step(dt: number, player: Car, others: Car[]) {
-    const everyone = [player, ...others, ...this.units.map((u) => u.car)];
+    // Where everybody is (asked once: every answer comes out of the physics engine).
+    const everyone = [player, ...others, ...this.units.map((u) => u.car)].map((car) => ({ car, p: car.body.translation() }));
     for (const u of this.units) this.drive(u, dt, everyone);
   }
 
@@ -98,7 +99,7 @@ export class Traffic {
     return g.route(from, to);
   }
 
-  private drive(u: Unit, dt: number, everyone: Car[]) {
+  private drive(u: Unit, dt: number, everyone: { car: Car; p: { x: number; z: number } }[]) {
     const car = u.car;
     if (car.sinking) {
       car.updateSinking(dt);
@@ -135,9 +136,8 @@ export class Traffic {
 
     // Slow down for bends and for anything in front.
     let target = Math.abs(angle) > 0.5 ? 6 : CRUISE;
-    for (const o of everyone) {
+    for (const { car: o, p } of everyone) {
       if (o === car) continue;
-      const p = o.body.translation();
       const ox = p.x - c.x, oz = p.z - c.z;
       const ahead = ox * fx + oz * fz, side = Math.abs(ox * -fz + oz * fx);
       if (ahead > 0 && ahead < 16 && side < 2.6) target = Math.min(target, ahead < 7 ? 0 : (ahead - 7) * 1.2);
