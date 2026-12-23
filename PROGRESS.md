@@ -30,7 +30,7 @@ Test machine: MacBook, 2 cores, Intel Iris Plus 640. What costs time is the numb
 - Start-up: map files, physics and cars load side by side; shaders are prepared behind the loading screen. Times are printed in the console ("startup ...")
 - The physics is its own `.wasm` file in the published game (plugin in `vite.config.ts`)
 
-Measured on 2026-12-23, before → after (production settings, frame limit off, builds in turns, 2 rounds, other programs running):
+Measured on 2026-12-23, before → after (built as published but with the test parameters on, frame limit off, builds in turns, averages of 2 rounds, other programs running):
 
 | Spot | Processor ms per frame | Typical frame ms | Draw calls | Same on a phone-sized screen: processor ms |
 |---|---|---|---|---|
@@ -56,7 +56,7 @@ Measured on 2026-12-23, before → after (production settings, frame limit off, 
   - The walls at the map's edge are only 20 m high (`mapPhysics.ts`): turn an aircraft round softly before the edge
   - Rooms refuse a player above 300 m, faster than 120 m/s or 1500 m from the centre (`room.ts`): stay inside that. Older versions of the game don't know new vehicles
 - Never tried: a real phone, Safari, and how it feels to a child
-- Small things left: a message can briefly cover the race clock; on phones the talk panel lies over the map; on a computer the distance under the arrow touches the talk buttons during a party event
+- Small things left: about 1 in 100 cat, ball or parcel places may be closed in; a message can briefly cover the race clock; on phones the talk panel lies over the map; on a computer the distance under the arrow touches the talk buttons during a party event
 
 ## The parts of the game
 ### The look of the city
