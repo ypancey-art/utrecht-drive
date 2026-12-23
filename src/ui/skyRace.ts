@@ -68,6 +68,7 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
     race = new Race(skyTrack(i));
     race.toCheckpoint(car());
     countdown = 3;
+    told = false;
     markers.visible = false;
     quitButton.textContent = `✖ ${t('raceQuit')}`;
     hud.classList.remove('hidden');
@@ -94,8 +95,10 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
       if (go) start(i);
     });
 
+  let told = false; // the result has been shown
   const finish = (time: number) =>
     flow(async () => {
+      told = true;
       const i = number, coins = finishRace(progress, i, time), m = medal(i, time);
       save();
       sound.fanfare();
@@ -127,7 +130,6 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
         return;
       }
       race.step(car(), dt);
-      if (race.done) finish(race.time);
     },
     frame(busy: boolean) {
       // A track that has just opened: say so and put up its start spot.
@@ -141,6 +143,7 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
         known = count;
       }
       if (race) {
+        if (race.done && !told) finish(race.time); // (flow() skips it while another dialog is open: try again)
         clock.textContent = `⏱ ${fmtRace(race.time)} s`;
         const text = countdown > 0 ? String(Math.ceil(countdown)) : race.time > 0 && race.time < 1 ? t('raceGo') : '';
         if (big.textContent !== text) big.textContent = text;

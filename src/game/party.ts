@@ -110,7 +110,8 @@ export class Party {
 
   handle(from: string, m: Msg) {
     if (m.k === 'invite') {
-      if (!this.busy) this.invite = { game: m.game, gid: m.gid, host: from, at: m.at, left: ASK };
+      // One question at a time: nobody can keep putting up new ones over it.
+      if (!this.busy && (!this.invite || this.invite.host === from)) this.invite = { game: m.game, gid: m.gid, host: from, at: m.at, left: ASK };
       return;
     }
     if (m.k === 'yes') {

@@ -117,7 +117,13 @@ export class Room {
       this.stop();
       if (open) this.on.closed('error'); // (before that, create() or join() reports it)
     };
-    await this.mq.subscribe(this.base + '#');
+    try {
+      await this.mq.subscribe(this.base + '#');
+    } catch (e) {
+      this.closed = true;
+      this.mq.close();
+      throw e;
+    }
   }
 
   private async seal(data: unknown) {

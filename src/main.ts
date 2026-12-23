@@ -747,6 +747,7 @@ async function start() {
     showRoom();
   };
   window.addEventListener('pagehide', () => room?.leave());
+  window.addEventListener('pageshow', (e) => e.persisted && leaveRoom()); // back from another page: that room is gone
   const playTogether = async () => {
     const choice = await togetherScreen(nick);
     if (!choice) return;
