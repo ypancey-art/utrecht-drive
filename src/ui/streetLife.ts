@@ -6,7 +6,7 @@ import type { RoadGraph } from '../game/roadGraph';
 import type { RoadGrid } from '../game/scenery';
 import type { Progress } from '../game/progress';
 import { SPOTS, SPOT_COINS, findSpot } from '../game/spots';
-import { Smash, smashPlaces, ballPlace, BALL_R, type SmashKind } from '../game/smash';
+import { Smash, smashPlaces, ballPlace, type SmashKind } from '../game/smash';
 import { CityEvents, DUCKS, EVENT_COINS, type CityEvent, type EventKind } from '../game/events';
 import { emoji, disposeMesh } from '../art/jobMeshes';
 import { beam } from '../art/markers';

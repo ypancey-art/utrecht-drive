@@ -68,10 +68,13 @@ export interface MapData {
 export const MAP_HALF_SIZE = 750;
 
 export async function loadMap(): Promise<MapData> {
-  const res = await fetch(`${import.meta.env.BASE_URL}data/overvecht.json`);
-  const map: MapData = await res.json();
-  if (map.lodInfo) {
-    const buf = await (await fetch(`${import.meta.env.BASE_URL}data/buildings3d.bin`)).arrayBuffer();
+  const get = (file: string) => fetch(`${import.meta.env.BASE_URL}data/${file}`);
+  // (Both at once: the map always comes with the 3D buildings.)
+  const [map, buf]: [MapData, ArrayBuffer | null] = await Promise.all([
+    get('overvecht.json').then((r) => r.json()),
+    get('buildings3d.bin').then((r) => (r.ok ? r.arrayBuffer() : null)),
+  ]);
+  if (map.lodInfo && buf) {
     map.lod3d = {
       pos: new Int16Array(buf, 0, map.lodInfo.positions),
       idx: new Uint16Array(buf, map.lodInfo.positions * 2, map.lodInfo.indices),

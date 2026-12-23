@@ -30,7 +30,7 @@ export class Mqtt {
   private skip = 0; // bytes of an oversized packet still to drop
   private ping = 0;
   private nextId = 1;
-  private acks = new Map<number, () => void>();
+  private acks = new Map<number, { ok: () => void; fail: (e: Error) => void }>();
   private closed = false;
 
   private constructor(ws: WebSocket) {
@@ -153,7 +153,7 @@ export class Mqtt {
       this.onMessage(topic, dec.decode(body.subarray(start)));
     } else if (kind === 0x90) {
       const id = (body[0] << 8) | body[1];
-      this.acks.get(id)?.();
+      this.acks.get(id)?.ok();
       this.acks.delete(id);
     }
   }
@@ -164,8 +164,9 @@ export class Mqtt {
 
   subscribe(topic: string) {
     const id = this.nextId++;
-    return new Promise<void>((resolve) => {
-      this.acks.set(id, resolve);
+    return new Promise<void>((resolve, reject) => {
+      this.acks.set(id, { ok: resolve, fail: reject });
+      setTimeout(() => this.acks.delete(id) && reject(new Error('timeout')), 6000); // (never leave anyone waiting for ever)
       this.send(packet(0x82, [id >> 8, id & 255, ...str(topic), 0]));
     });
   }
@@ -190,6 +191,8 @@ export class Mqtt {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.ping);
+    for (const a of this.acks.values()) a.fail(new Error('closed'));
+    this.acks.clear();
     this.onClose();
   }
 }

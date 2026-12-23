@@ -1,12 +1,12 @@
 // A flat test pad: how does a car behave when a kid slams the arrow keys at speed?
 import RAPIER from '@dimforge/rapier3d-compat';
+import { makeWorld } from '../src/game/makeWorld';
 import { Car } from '../src/game/car';
 import { CARS, upgradedStats, type CarSpec } from '../src/game/cars';
 
 export async function pad() {
   await RAPIER.init();
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  world.timestep = 1 / 60;
+  const world = makeWorld();
   world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 1, 5000).setTranslation(0, -1, 0));
   return world;
 }

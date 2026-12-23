@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Lamp, Tree } from '../game/scenery';
 import { palette } from './palette';
 
@@ -23,13 +23,9 @@ function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, count: number
 /** Trees don't block cars. When the player drives through one, it sways back and forth for a moment. */
 export class TreeGroup extends THREE.Group {
   private grid = new Map<number, number[]>(); // tree indices per 8 m cell
-  private slots: { mesh: THREE.InstancedMesh; i: number }[][] | null = null; // per tree: its trunk + crown instances
+  private slots: { mesh: THREE.InstancedMesh; i: number }[] | null = null; // per tree: where it is drawn
   private sway = new Map<number, { t: number; amp: number; ax: number; az: number }>();
-  constructor(
-    private trees: Tree[],
-    private trunkGeo: THREE.BufferGeometry,
-    private trunkTop: number[],
-  ) {
+  constructor(private trees: Tree[]) {
     super();
     trees.forEach((t, i) => {
       const k = Math.floor(t.x / 8) * 4096 + Math.floor(t.z / 8);
@@ -37,32 +33,27 @@ export class TreeGroup extends THREE.Group {
     });
   }
 
-  /** The tree's matrix for its trunk (or crown), tilted by `angle` around the horizontal axis (ax, az). */
-  matrixFor(i: number, trunk: boolean, angle = 0, ax = 1, az = 0) {
+  /** The tree's matrix, tilted by `angle` around the horizontal axis (ax, az). */
+  matrixFor(i: number, angle = 0, ax = 1, az = 0) {
     const t = this.trees[i];
     q.setFromAxisAngle(UP, (t.x * 13.1 + t.z * 7.7) % (Math.PI * 2));
     if (angle) q.premultiply(tilt.setFromAxisAngle(axis.set(ax, 0, az), angle));
-    pos.set(t.x, 0, t.z);
-    const r = Math.max(0.1, t.h / 75);
-    if (trunk) scl.set(r, t.h * this.trunkTop[t.kind] + 0.5, r);
-    else scl.set(t.crown, t.h, t.crown);
-    return m4.compose(pos, q, scl);
+    return m4.compose(pos.set(t.x, 0, t.z), q, scl.set(t.crown, t.h, t.crown));
   }
 
-  /** Finds each tree's instances (after tileStatic split the instanced meshes into tiles). */
+  /** Finds each tree's instance (after tileStatic split the instanced meshes into tiles). */
   private findSlots() {
-    const slots: { mesh: THREE.InstancedMesh; i: number }[][] = this.trees.map(() => []);
+    const slots: { mesh: THREE.InstancedMesh; i: number }[] = [];
     const p = new THREE.Vector3(), m = new THREE.Matrix4();
     for (const o of this.children) {
       const mesh = o as THREE.InstancedMesh;
       if (!mesh.isInstancedMesh) continue;
-      const trunk = mesh.geometry === this.trunkGeo;
       for (let j = 0; j < mesh.count; j++) {
         mesh.getMatrixAt(j, m);
         p.setFromMatrixPosition(m);
         const cands = this.grid.get(Math.floor(p.x / 8) * 4096 + Math.floor(p.z / 8)) ?? [];
-        const id = cands.find((c) => Math.abs(this.trees[c].x - p.x) < 1e-3 && Math.abs(this.trees[c].z - p.z) < 1e-3 && !slots[c].some((s) => (s.mesh.geometry === this.trunkGeo) === trunk));
-        if (id !== undefined) slots[id].push({ mesh, i: j });
+        const id = cands.find((c) => Math.abs(this.trees[c].x - p.x) < 1e-3 && Math.abs(this.trees[c].z - p.z) < 1e-3 && !slots[c]);
+        if (id !== undefined) slots[id] = { mesh, i: j };
       }
     }
     return slots;
@@ -91,19 +82,53 @@ export class TreeGroup extends THREE.Group {
       s.t += dt;
       const done = s.t > 2.5;
       const angle = done ? 0 : s.amp * Math.exp(-s.t * 2.2) * Math.cos(s.t * 9);
-      for (const { mesh, i: j } of this.slots![i]) {
-        mesh.setMatrixAt(j, this.matrixFor(i, mesh.geometry === this.trunkGeo, angle, s.ax, s.az));
-        dirty.add(mesh);
+      const slot = this.slots![i];
+      if (slot) {
+        slot.mesh.setMatrixAt(slot.i, this.matrixFor(i, angle, s.ax, s.az));
+        dirty.add(slot.mesh);
       }
       if (done) this.sway.delete(i);
     }
     for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
   }
 }
+
+/** The trunk is part of the crown's mesh (one draw instead of two) but has its own thickness and height,
+ *  is round instead of faceted, and does not take the crown's colour. `wood`: how high it reaches (0 = leaves). */
+const TRUNK_R = 0.3; // (its radius in the mesh: within the crown's, so it doesn't make the tree look bigger to the camera check)
+const TRUNK_SHAPE = `
+#include <begin_vertex>
+if ( wood > 0.0 ) {
+  float crown = length( instanceMatrix[ 0 ].xyz ), tall = length( instanceMatrix[ 1 ].xyz );
+  transformed *= vec3( vec2( max( 0.1, tall / 75.0 ) / ( crown * ${TRUNK_R} ), wood + 0.5 / tall ), 1.0 ).xyx;
+}`;
+function treeMaterials() {
+  const mat = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true });
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float wood; varying vec3 vWood;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nif ( wood > 0.0 ) vColor.rgb = color;')
+      .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
+        vWood = vec3( 0.0 ); // (leaves: faceted)
+        if ( wood > 0.0 ) {
+          float crown = length( instanceMatrix[ 0 ].xyz ), tall = length( instanceMatrix[ 1 ].xyz ), thick = max( 0.1, tall / 75.0 );
+          vWood = normalMatrix * ( mat3( instanceMatrix ) * ( objectNormal / vec3( crown * thick, tall * ( tall * wood + 0.5 ), crown * thick ) ) );
+        }`)
+      .replace('#include <begin_vertex>', TRUNK_SHAPE);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWood;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif ( dot( vWood, vWood ) > 0.0 ) normal = normalize( vWood );');
+  };
+  const shadow = new THREE.MeshDepthMaterial();
+  shadow.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float wood;').replace('#include <begin_vertex>', TRUNK_SHAPE);
+  };
+  return { mat, shadow };
+}
+
 /** Low-poly trees in 4 shapes. Geometry is unit-sized; each instance is scaled to its real height and crown.
  *  Call `update` on the result every frame so trees sway when the car drives through them. */
 export function buildTrees(trees: Tree[]): TreeGroup {
-  const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 6).translate(0, 0.5, 0);
   // Crowns span the top part of a 1 m tall, 1 m wide box. Like the street trees on Street View,
   // crowns are clusters of lobes (not one ball), darker underneath and lighter on top.
   const lobed = (lobes: number[][], seed: number) => {
@@ -117,7 +142,7 @@ export function buildTrees(trees: Tree[]): TreeGroup {
       }
       return g;
     });
-    const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+    const g = mergeGeometries(parts).deleteAttribute('uv');
     const p = g.getAttribute('position');
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < p.count; i++) (lo = Math.min(lo, p.getY(i))), (hi = Math.max(hi, p.getY(i)));
@@ -133,9 +158,9 @@ export function buildTrees(trees: Tree[]): TreeGroup {
   };
   const cone = (k: number) => {
     const g = mergeGeometries([
-      new THREE.ConeGeometry(0.5, 0.55, 8).translate(0, 0.45, 0).toNonIndexed(),
-      new THREE.ConeGeometry(0.38, 0.5, 8).translate(0, 0.72, 0).toNonIndexed(),
-    ]);
+      new THREE.ConeGeometry(0.5, 0.55, 8).translate(0, 0.45, 0),
+      new THREE.ConeGeometry(0.38, 0.5, 8).translate(0, 0.72, 0),
+    ]).deleteAttribute('uv');
     const p = g.getAttribute('position');
     const c = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) c.fill(0.7 + 0.35 * p.getY(i) + 0.02 * k, i * 3, i * 3 + 3);
@@ -151,47 +176,67 @@ export function buildTrees(trees: Tree[]): TreeGroup {
   ];
   const trunkTop = [0.45, 0.3, 0.25, 0.45];
 
-  const group = new TreeGroup(trees, trunkGeo, trunkTop);
-  const trunks = instanced(trunkGeo, new THREE.MeshLambertMaterial({ color: palette.trunk }), trees.length);
-  const crownMeshes = crowns.map((g, k) =>
-    instanced(g, new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }), trees.filter((t) => t.kind === k).length),
-  );
+  // Trunk and crown in one. The crown's facets are made by the shader (flatShading), so its triangles can
+  // share their corners: a fifth of the work for the graphics card.
+  const whole = crowns.map((g, k) => {
+    g.deleteAttribute('normal');
+    const crown = mergeVertices(g, 1e-5);
+    crown.computeVertexNormals();
+    const trunk = new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true).translate(0, 0.5, 0); // (its ends are never seen)
+    trunk.scale(TRUNK_R, 1, TRUNK_R).deleteAttribute('uv');
+    trunk.setAttribute('normal', new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true).getAttribute('normal'));
+    const m = trunk.getAttribute('position').count, c = new Float32Array(m * 3);
+    col.setHex(palette.trunk);
+    for (let i = 0; i < m; i++) col.toArray(c, i * 3);
+    trunk.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    crown.setAttribute('wood', new THREE.BufferAttribute(new Float32Array(crown.getAttribute('position').count), 1));
+    trunk.setAttribute('wood', new THREE.BufferAttribute(new Float32Array(m).fill(trunkTop[k]), 1));
+    return mergeGeometries([crown, trunk]);
+  });
+
+  const group = new TreeGroup(trees);
+  const { mat, shadow } = treeMaterials();
+  const meshes = whole.map((g, k) => instanced(g, mat, trees.filter((t) => t.kind === k).length));
   const counters = [0, 0, 0, 0];
   trees.forEach((t, i) => {
-    trunks.setMatrixAt(i, group.matrixFor(i, true));
-    const mesh = crownMeshes[t.kind];
+    const mesh = meshes[t.kind];
     const n = counters[t.kind]++;
-    mesh.setMatrixAt(n, group.matrixFor(i, false));
+    mesh.setMatrixAt(n, group.matrixFor(i));
     const greens = t.kind === 2 ? palette.pine : t.kind === 3 ? palette.willow : palette.leaves;
     // Some of the small round trees are in blossom.
     const small = t.kind === 0 && t.h < 11 && i % 5 < 2;
     mesh.setColorAt(n, col.setHex(small ? palette.blossom[i % palette.blossom.length] : greens[(i * 7) % greens.length]));
   });
-  group.add(trunks, ...crownMeshes);
+  for (const m of meshes) m.customDepthMaterial = shadow;
+  group.add(...meshes);
   return group;
 }
 
 /** Street lights: a pole with an arm over the road edge. */
 export function buildLamps(lamps: Lamp[]): THREE.Group {
-  const metal = new THREE.MeshLambertMaterial({ color: palette.lampPole });
-  const pole = instanced(new THREE.CylinderGeometry(0.08, 0.12, 7, 6).translate(0, 3.5, 0), metal, lamps.length);
-  const arm = instanced(new THREE.BoxGeometry(1.4, 0.1, 0.1).translate(0.7, 7, 0), metal, lamps.length);
-  const head = instanced(
+  // The light itself always shines (glow = 1), whatever the sun does.
+  const parts = [
+    new THREE.CylinderGeometry(0.08, 0.12, 7, 6).translate(0, 3.5, 0),
+    new THREE.BoxGeometry(1.4, 0.1, 0.1).translate(0.7, 7, 0),
     new THREE.BoxGeometry(0.6, 0.18, 0.3).translate(1.35, 6.9, 0),
-    new THREE.MeshBasicMaterial({ color: palette.lampLight }),
-    lamps.length,
-  );
-  head.castShadow = false;
+  ].map((g, k) => g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k === 2 ? 1 : 0), 1)));
+  const mat = new THREE.MeshLambertMaterial({ color: palette.lampPole });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.lampLight = { value: new THREE.Color(palette.lampLight) };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform vec3 lampLight;')
+      .replace('#include <opaque_fragment>', 'if ( vGlow > 0.5 ) outgoingLight = lampLight;\n#include <opaque_fragment>');
+  };
+  const posts = instanced(mergeGeometries(parts), mat, lamps.length);
   lamps.forEach((l, i) => {
     // Local +x points at the road.
     q.setFromAxisAngle(UP, Math.atan2(-l.dirZ, l.dirX));
     m4.compose(pos.set(l.x, 0, l.z), q, scl.setScalar(1));
-    pole.setMatrixAt(i, m4);
-    arm.setMatrixAt(i, m4);
-    head.setMatrixAt(i, m4);
+    posts.setMatrixAt(i, m4);
   });
   const g = new THREE.Group();
-  g.add(pole, arm, head);
+  g.add(posts);
   return g;
 }
 

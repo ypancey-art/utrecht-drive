@@ -57,12 +57,12 @@ function openRing(pts: Pt[]): Pt[] {
 
 /** Finds walls shared with a neighbouring building (terraced houses), so roof ridges run the right way. */
 function partyWalls(rings: Pt[][]) {
-  const grid = new Map<string, { b: number; x: number; z: number }[]>();
+  const grid = new Map<number, { b: number; x: number; z: number }[]>();
   const mids = rings.map((ring, b) =>
     ring.map((p, i) => {
       const q = ring[(i + 1) % ring.length];
       const m = { b, x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2 };
-      const k = `${Math.round(m.x)},${Math.round(m.z)}`;
+      const k = Math.round(m.x) * 65536 + Math.round(m.z);
       (grid.get(k) ?? grid.set(k, []).get(k)!).push(m);
       return m;
     }),
@@ -71,47 +71,65 @@ function partyWalls(rings: Pt[][]) {
     list.map((m) => {
       for (let dx = -1; dx <= 1; dx++)
         for (let dz = -1; dz <= 1; dz++)
-          for (const o of grid.get(`${Math.round(m.x) + dx},${Math.round(m.z) + dz}`) ?? [])
+          for (const o of grid.get((Math.round(m.x) + dx) * 65536 + Math.round(m.z) + dz) ?? [])
             if (o.b !== b && Math.hypot(o.x - m.x, o.z - m.z) < 0.8) return true;
       return false;
     }),
   );
 }
 
+/** A list of numbers that grows as needed. (There are half a million corners: far quicker than plain arrays.) */
+class Numbers<T extends Float32Array | Int8Array | Uint8Array> {
+  n = 0;
+  constructor(private a: T) {}
+  add(x: number, y: number, z: number, w?: number) {
+    if (this.n + 4 > this.a.length) {
+      const old = this.a;
+      this.a = new (old.constructor as new (n: number) => T)(old.length * 2);
+      this.a.set(old);
+    }
+    const a = this.a;
+    a[this.n++] = x;
+    a[this.n++] = y;
+    a[this.n++] = z;
+    if (w !== undefined) a[this.n++] = w;
+  }
+  attribute(size: number, normalized = false) {
+    return new THREE.BufferAttribute(this.a.slice(0, this.n), size, normalized);
+  }
+}
 /** Triangles for one mesh (positions, colours and so on), city-wide; tiles.ts cuts them up. */
 class Walls {
-  pos: number[] = [];
-  nor: number[] = [];
-  uv: number[] = [];
-  wall: number[] = [];
-  acc: number[] = [];
-  top: number[] = [];
+  pos = new Numbers(new Float32Array(1 << 20));
+  nor = new Numbers(new Int8Array(1 << 20));
+  uvTop = new Numbers(new Float32Array(1 << 20)); // place in the facade, and how high the wall is
+  wall = new Numbers(new Uint8Array(1 << 20));
+  acc = new Numbers(new Uint8Array(1 << 20));
   mesh() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(this.nor), 4, true));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('wall', new THREE.BufferAttribute(Uint8Array.from(this.wall), 4, true));
-    g.setAttribute('acc', new THREE.BufferAttribute(Uint8Array.from(this.acc), 4, true));
-    g.setAttribute('top', new THREE.Float32BufferAttribute(this.top, 1));
+    g.setAttribute('position', this.pos.attribute(3));
+    g.setAttribute('normal', this.nor.attribute(4, true));
+    g.setAttribute('uvTop', this.uvTop.attribute(3));
+    g.setAttribute('wall', this.wall.attribute(4, true));
+    g.setAttribute('acc', this.acc.attribute(4, true));
     const m = new THREE.Mesh(g, facadeMaterial());
     m.castShadow = m.receiveShadow = true;
     return m;
   }
 }
 class Roofs {
-  pos: number[] = [];
-  col: number[] = [];
+  pos = new Numbers(new Float32Array(1 << 19));
+  col = new Numbers(new Float32Array(1 << 19));
   tri(a: number[], b: number[], c: number[], color: THREE.Color) {
     for (const p of [a, b, c]) {
-      this.pos.push(p[0], p[1], p[2]);
-      this.col.push(color.r, color.g, color.b);
+      this.pos.add(p[0], p[1], p[2]);
+      this.col.add(color.r, color.g, color.b);
     }
   }
   mesh() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('position', this.pos.attribute(3));
+    g.setAttribute('color', this.col.attribute(3));
     g.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     // Rows of tiles on sloping roofs, soft patches on flat ones.
@@ -171,12 +189,11 @@ export function buildBuildings(list: Building[], lod3d?: { pos: Int16Array; idx:
     const byte = (c: THREE.Color) => { const h = c.getHex(); return [h >> 16, (h >> 8) & 255, h & 255]; };
     const wallB = byte(wc), accB = byte(ac), styleNo = STYLE_NAMES.indexOf(styleName);
     const put = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, plain: boolean, top: number) => {
-      W.pos.push(x, y, z);
-      W.nor.push(nx * 127, ny * 127, nz * 127, 0);
-      W.uv.push(u, v);
-      W.wall.push(wallB[0], wallB[1], wallB[2], plain ? PLAIN : styleNo);
-      W.acc.push(accB[0], accB[1], accB[2], seed);
-      W.top.push(top);
+      W.pos.add(x, y, z);
+      W.nor.add(nx * 127, ny * 127, nz * 127, 0);
+      W.uvTop.add(u, v, top);
+      W.wall.add(wallB[0], wallB[1], wallB[2], plain ? PLAIN : styleNo);
+      W.acc.add(accB[0], accB[1], accB[2], seed);
     };
     const bays = (len: number) => (len < 1 ? 0 : Math.max(1, Math.round(len / style.bay)));
     const storeys = (h: number) => Math.max(1, Math.round(h / style.floor));

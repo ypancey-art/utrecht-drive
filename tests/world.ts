@@ -1,5 +1,6 @@
 // Builds the game world without a browser (data + physics), shared by the tests.
 import RAPIER from '@dimforge/rapier3d-compat';
+import { makeWorld } from '../src/game/makeWorld';
 import { readFileSync } from 'node:fs';
 import type { MapData, Ramp, Loop, Track } from '../src/game/mapData';
 import { Car } from '../src/game/car';
@@ -30,8 +31,7 @@ export async function buildWorld(map: MapData = loadMapData()) {
   const water = new WaterMap(map);
   const decks = bridgeSegments(map, water, scenery.grid);
   water.setBridges(decks);
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  world.timestep = 1 / 60;
+  const world = makeWorld();
   buildMapPhysics(world, map, scenery.trees, dyke);
   addHedgePhysics(world, map.hedges ?? []);
   addRampPhysics(world, (map.ramps ?? []).flatMap(rampHulls));

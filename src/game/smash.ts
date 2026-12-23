@@ -35,7 +35,8 @@ export function smashPlaces(map: MapData, grid: RoadGrid, wet: (x: number, z: nu
     if ((map.ramps ?? []).some((r) => Math.hypot(r.x - x, r.z - z) < 45)) return false;
     if ((map.loops ?? []).some((l) => Math.hypot(l.x - x, l.z - z) < 60)) return false;
     if ((map.tracks ?? []).some((t) => t.parts.some((p) => p.kind === 'path' && p.pts.some((q) => Math.hypot(q[0] - x, q[2] - z) < 12)))) return false;
-    for (const [dx, dz] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) if (map.buildings.some((b) => Math.abs(b.pts[0][0] - x) < 90 && Math.abs(b.pts[0][1] - z) < 90 && pointInPolygon(x + dx, z + dz, b.pts))) return false;
+    const near = map.buildings.filter((b) => Math.abs(b.pts[0][0] - x) < 90 && Math.abs(b.pts[0][1] - z) < 90);
+    for (const [dx, dz] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) if (near.some((b) => pointInPolygon(x + dx, z + dz, b.pts))) return false;
     return true;
   };
   const out: Pt[] = [];

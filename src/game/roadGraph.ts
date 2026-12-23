@@ -105,27 +105,51 @@ export class RoadGraph {
   /** A* shortest path between two graph nodes; returns the list of points (empty if unreachable). */
   route(from: number, to: number): Pt[] {
     if (from < 0 || to < 0) return [];
-    const h = (i: number) => Math.hypot(this.pts[i][0] - this.pts[to][0], this.pts[i][1] - this.pts[to][1]);
+    const [tx, tz] = this.pts[to];
+    const h = (i: number) => Math.hypot(this.pts[i][0] - tx, this.pts[i][1] - tz);
     const g = new Map<number, number>([[from, 0]]);
     const came = new Map<number, number>();
-    const open: [number, number][] = [[h(from), from]];
     const closed = new Set<number>();
+    // What to look at next, lowest estimate first: a binary heap of nodes with their estimates beside it.
+    const open = [from], cost = [h(from)];
+    const push = (n: number, c: number) => {
+      let i = open.length;
+      for (; i > 0; ) {
+        const up = (i - 1) >> 1;
+        if (cost[up] <= c) break;
+        (open[i] = open[up]), (cost[i] = cost[up]);
+        i = up;
+      }
+      (open[i] = n), (cost[i] = c);
+    };
+    const pop = () => {
+      const top = open[0], n = open.pop()!, c = cost.pop()!, size = open.length;
+      if (!size) return top;
+      let i = 0;
+      for (;;) {
+        let k = 2 * i + 1;
+        if (k >= size) break;
+        if (k + 1 < size && cost[k + 1] < cost[k]) k++;
+        if (cost[k] >= c) break;
+        (open[i] = open[k]), (cost[i] = cost[k]);
+        i = k;
+      }
+      (open[i] = n), (cost[i] = c);
+      return top;
+    };
     while (open.length) {
-      // Small binary-heap-free queue: pop the lowest f (fine for a few thousand nodes).
-      let bi = 0;
-      for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
-      const [, cur] = open.splice(bi, 1)[0];
+      const cur = pop();
       if (cur === to) break;
       if (closed.has(cur)) continue;
       closed.add(cur);
-      const E = this.edges[cur], W = this.weights[cur];
+      const E = this.edges[cur], W = this.weights[cur], [cx, cz] = this.pts[cur], so = g.get(cur)!;
       for (let e = 0; e < E.length; e++) {
         const nb = E[e];
-        const ng = g.get(cur)! + W[e] * Math.hypot(this.pts[nb][0] - this.pts[cur][0], this.pts[nb][1] - this.pts[cur][1]);
+        const ng = so + W[e] * Math.hypot(this.pts[nb][0] - cx, this.pts[nb][1] - cz);
         if (ng < (g.get(nb) ?? Infinity)) {
           g.set(nb, ng);
           came.set(nb, cur);
-          open.push([ng + h(nb), nb]);
+          push(nb, ng + h(nb));
         }
       }
       if (closed.size > 6000) return [];

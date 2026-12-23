@@ -52,7 +52,7 @@ export function buildEdgeWall(): THREE.Group {
     const st = screen.clone();
     st.repeat.set(len / 8, 1);
     st.needsUpdate = true;
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(len, 9), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(len, 9), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     glow.position.set(0, H + 4.5, -E + 0.25);
     side.add(barrier, glow);
     group.add(side);

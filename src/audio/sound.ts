@@ -36,6 +36,11 @@ class Sound {
     };
     addEventListener('pointerdown', unlock);
     addEventListener('keydown', unlock);
+    // The loop stands still in a hidden tab or on a locked phone: without this the engine hums on.
+    addEventListener('visibilitychange', () => {
+      if (document.hidden) void this.ctx?.suspend();
+      else if (this.ctx) this.start();
+    });
   }
 
   private save() {
@@ -65,7 +70,7 @@ class Sound {
       this.nextTime = ctx.currentTime + 0.1;
       this.timer = window.setInterval(() => this.schedule(), 25);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state !== 'running') void this.ctx.resume(); // also "interrupted", after a phone call
   }
 
   toggleSfx() {

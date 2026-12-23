@@ -80,8 +80,10 @@ export class WaterMap {
   private static pip(x: number, z: number, pts: Pt[]) {
     let inside = false;
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-      const [xi, zi] = pts[i], [xj, zj] = pts[j];
-      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      const zi = pts[i][1], zj = pts[j][1];
+      if (zi > z === zj > z) continue;
+      const xi = pts[i][0];
+      if (x < ((pts[j][0] - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
     }
     return inside;
   }

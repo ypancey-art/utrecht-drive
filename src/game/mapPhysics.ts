@@ -53,11 +53,15 @@ export function buildMapPhysics(
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
   for (const { pts, h } of map.buildings) {
+    // Only the stretches of track that come near this building.
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of pts) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x)), (z0 = Math.min(z0, z)), (z1 = Math.max(z1, z));
+    const here = holes.filter((h) => h.x1 >= x0 - 1 && h.x0 <= x1 + 1 && h.z1 >= z0 - 1 && h.z0 <= z1 + 1).flatMap((h) => h.segs);
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, az] = pts[i];
       const [bx, bz] = pts[i + 1];
       const y0 = h > PASSAGE + 1 && crossesStreet(ax, az, bx, bz) ? PASSAGE : 0;
-      const hole = holes.length ? wallHole(holes, ax, az, bx, bz) : null;
+      const hole = here.length ? wallHole(here, ax, az, bx, bz) : null;
       if (!hole || hole.y1 > h) {
         quad(ax, az, bx, bz, y0, h);
         continue;
@@ -187,14 +191,18 @@ export function addLoopPhysics(world: RAPIER.World, loops: Loop[]): Set<number> 
   return handles;
 }
 
-/** Track centre-line segments (x, y, z at both ends) of path pieces, for cutting holes in walls. */
+/** Track centre-line segments (x, y, z at both ends) of path pieces, for cutting holes in walls:
+ *  in stretches of 20 with the area they cover. */
 function trackHoles(tracks: Track[]) {
-  const segs: number[][] = [];
+  const out: { x0: number; x1: number; z0: number; z1: number; segs: number[][] }[] = [];
   for (const t of tracks)
     for (const part of t.parts)
       if (part.kind === 'path')
-        for (let i = 0; i < part.pts.length - 1; i++) segs.push([...part.pts[i], ...part.pts[i + 1]]);
-  return segs;
+        for (let i = 0; i < part.pts.length - 1; i += 20) {
+          const pts = part.pts.slice(i, i + 21), xs = pts.map((p) => p[0]), zs = pts.map((p) => p[2]);
+          out.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), segs: pts.slice(1).map((q, k) => [...pts[k], ...q]) });
+        }
+  return out;
 }
 
 /** Where a track crosses the wall from a to b: the part of the wall to leave open, or null. */

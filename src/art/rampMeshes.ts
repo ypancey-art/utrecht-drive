@@ -65,43 +65,45 @@ export function buildRamps(ramps: Ramp[]): THREE.Group {
   if (!ramps.length) return group;
   const top = new THREE.MeshLambertMaterial({ map: stripes(), side: THREE.DoubleSide });
   const side = new THREE.MeshLambertMaterial({ color: 0x8e979f, side: THREE.DoubleSide });
+  // All ramps together: one mesh for the striped tops, one for the sides (tiles.ts cuts them up).
+  const tp: number[] = [], uv: number[] = [], ti: number[] = [];
+  const sp: number[] = [], si: number[] = [];
+  const quad = (q: number[][]) => {
+    const base = sp.length / 3;
+    for (const v of q) sp.push(...v);
+    si.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
   for (const r of ramps) {
     const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
     const y0 = r.y ?? 0;
     const P = (u: number, y: number, v: number) => [r.x + c * u - sn * v, y0 + y, r.z + sn * u + c * v];
     const W = r.w / 2, prof = rampProfile(r);
-    const tp: number[] = [], uv: number[] = [], ti: number[] = [];
-    const sp: number[] = [], si: number[] = [];
-    const quad = (q: number[][]) => {
-      const base = sp.length / 3;
-      for (const v of q) sp.push(...v);
-      si.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    };
+    const first = tp.length / 3;
     let dist = 0;
     prof.forEach(([u, y], i) => {
       if (i) dist += Math.hypot(u - prof[i - 1][0], y - prof[i - 1][1]);
       tp.push(...P(u, y, -W), ...P(u, y, W));
       uv.push(0, dist / 4, 1, dist / 4);
       if (!i) return;
-      const a = (i - 1) * 2, b = i * 2;
+      const a = first + (i - 1) * 2, b = a + 2;
       ti.push(a, b + 1, a + 1, a, b, b + 1);
       const [pu, py] = prof[i - 1];
       for (const v of [-W, W]) quad([P(pu, 0, v), P(u, 0, v), P(u, y, v), P(pu, py, v)]);
     });
     const [uL, hL] = prof[prof.length - 1];
     quad([P(uL, 0, -W), P(uL, 0, W), P(uL, hL, W), P(uL, hL, -W)]);
-    const g1 = new THREE.BufferGeometry();
-    g1.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
-    g1.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g1.setIndex(ti);
-    g1.computeVertexNormals();
-    const g2 = new THREE.BufferGeometry();
-    g2.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-    g2.setIndex(si);
-    g2.computeVertexNormals();
-    const m1 = new THREE.Mesh(g1, top), m2 = new THREE.Mesh(g2, side);
-    m1.castShadow = m1.receiveShadow = m2.castShadow = true;
-    group.add(m1, m2);
   }
+  const g1 = new THREE.BufferGeometry();
+  g1.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+  g1.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g1.setIndex(ti);
+  g1.computeVertexNormals();
+  const g2 = new THREE.BufferGeometry();
+  g2.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+  g2.setIndex(si);
+  g2.computeVertexNormals();
+  const m1 = new THREE.Mesh(g1, top), m2 = new THREE.Mesh(g2, side);
+  m1.castShadow = m1.receiveShadow = m2.castShadow = true;
+  group.add(m1, m2);
   return group;
 }

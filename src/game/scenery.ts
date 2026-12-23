@@ -71,7 +71,7 @@ export class RoadGrid {
       const ax = list[i], az = list[i + 1], dx = list[i + 2] - ax, dz = list[i + 3] - az;
       const len2 = dx * dx + dz * dz || 1;
       const s = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
-      const d = Math.hypot(x - ax - dx * s, z - az - dz * s) - list[i + 4];
+      const ex = x - ax - dx * s, ez = z - az - dz * s, d = Math.sqrt(ex * ex + ez * ez) - list[i + 4];
       if (d < best) best = d;
     }
     return best;
@@ -102,13 +102,15 @@ export class BuildingGrid {
         for (const { pts, x0, x1, z0, z1 } of this.cells.get(`${cx + dx},${cz + dz}`) ?? []) {
           // Its bounding box is already further away than the nearest wall so far.
           if (Math.max(x0 - x, x - x1, z0 - z, z - z1) > best) continue;
-          let d = Infinity;
+          let d2 = Infinity;
           for (let i = 0; i < pts.length - 1; i++) {
-            const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-            const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1;
+            const a = pts[i], b = pts[i + 1], ax = a[0], az = a[1];
+            const ex = b[0] - ax, ez = b[1] - az, l2 = ex * ex + ez * ez || 1;
             const s = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
-            d = Math.min(d, Math.hypot(x - ax - ex * s, z - az - ez * s));
+            const u = x - ax - ex * s, v = z - az - ez * s;
+            d2 = Math.min(d2, u * u + v * v);
           }
+          const d = Math.sqrt(d2);
           if (pointInPolygon(x, z, pts)) return -d;
           best = Math.min(best, d);
         }
@@ -119,8 +121,10 @@ export class BuildingGrid {
 export function pointInPolygon(x: number, z: number, pts: Pt[]) {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, zi] = pts[i], [xj, zj] = pts[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    const zi = pts[i][1], zj = pts[j][1];
+    if (zi > z === zj > z) continue;
+    const xi = pts[i][0];
+    if (x < ((pts[j][0] - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
   }
   return inside;
 }
@@ -177,10 +181,13 @@ export function placeScenery(map: MapData) {
   const walls = new BuildingGrid(map);
   // Railway tracks (centre lines), to keep trees off the gravel bed.
   const rails = map.rails.flatMap(({ pts }) => pts.slice(1).map((b, i) => [pts[i][0], pts[i][1], b[0], b[1]]));
+  const railBoxes = rails.map(([ax, az, bx, bz]) => [Math.min(ax, bx) - 30, Math.max(ax, bx) + 30, Math.min(az, bz) - 30, Math.max(az, bz) + 30]);
   const railDistance = (x: number, z: number) => {
     let best = Infinity;
-    for (const [ax, az, bx, bz] of rails) {
-      if (x < Math.min(ax, bx) - 30 || x > Math.max(ax, bx) + 30 || z < Math.min(az, bz) - 30 || z > Math.max(az, bz) + 30) continue;
+    for (let i = 0; i < rails.length; i++) {
+      const box = railBoxes[i];
+      if (x < box[0] || x > box[1] || z < box[2] || z > box[3]) continue;
+      const [ax, az, bx, bz] = rails[i];
       const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
       const s = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
       best = Math.min(best, Math.hypot(x - ax - dx * s, z - az - dz * s));

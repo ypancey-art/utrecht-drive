@@ -20,6 +20,8 @@ export interface TalkDeps {
   people: People;
   walkGraph: RoadGraph;
   water: { contains(x: number, z: number): boolean };
+  /** There is room for you to stand here. */
+  standable: (x: number, z: number) => boolean;
   progress: Progress;
   save: () => void;
   flow: (fn: () => Promise<void>) => void;
@@ -87,11 +89,13 @@ export function talking(d: TalkDeps) {
 
   const places: Places = {
     spot(x, z, min, max) {
-      for (let i = 0; i < 12; i++) {
+      // Somewhere you can stand, with a footpath all the way from here.
+      const here = d.walkGraph.nearest(x, z);
+      for (let i = 0; i < 24; i++) {
         const n = d.walkGraph.randomNodeNear(x, z, min, max);
-        if (n < 0) continue;
+        if (n < 0 || (here >= 0 && d.walkGraph.piece(n) !== d.walkGraph.piece(here))) continue;
         const p = d.walkGraph.pts[n], far = Math.hypot(p[0] - x, p[1] - z);
-        if (far >= min && far <= max && !d.water.contains(p[0], p[1])) return p;
+        if (far >= min && far <= max && !d.water.contains(p[0], p[1]) && d.standable(p[0], p[1])) return p;
       }
       return null;
     },
@@ -156,9 +160,9 @@ export function talking(d: TalkDeps) {
     const { x, z, heading } = p;
     d.people.drop(p);
     const friend = d.people.placeAt('walker', x - Math.sin(heading) * 1.6, z + Math.cos(heading) * 1.6, heading);
-    d.people.hold(friend, [x, z]);
+    const hold = d.people.hold(friend, [x, z]);
     friend.emote = { name: 'wave', t: 0 };
-    after(3, () => d.people.release(friend));
+    after(3, () => d.people.release(friend, hold));
     d.takeBike(BICYCLE.colors[Math.floor(Math.random() * BICYCLE.colors.length)], x, z, heading);
     toast(t(`lend${1 + Math.floor(Math.random() * 4)}` as 'lend1'), 3);
   }
@@ -240,7 +244,8 @@ export function talking(d: TalkDeps) {
     }
     const p = giver;
     p.emote = { name: 'dance', t: 0 };
-    after(3.5, () => d.people.release(p));
+    const hold = p.hold ?? 0; // (you may be talking again by then)
+    after(3.5, () => d.people.release(p, hold));
     favour = giver = null;
     who = null;
     clearThing();
@@ -254,7 +259,7 @@ export function talking(d: TalkDeps) {
     favour = null;
     clearThing();
     if (giver) d.people.release(giver);
-    else if (f?.kind === 'ride') d.people.placeAt('walker', f.giver[0], f.giver[1], 0);
+    else if (f?.kind === 'ride') d.people.release(d.people.placeAt('walker', f.giver[0], f.giver[1], 0)); // (and off they walk)
     giver = null;
     close();
   }

@@ -86,6 +86,12 @@ export class Room {
   private ready = false;
   private poseTimes = new Map<string, number[]>();
   private gameTimes = new Map<string, number[]>();
+  private rareTimes = new Map<string, number[]>(); // names, cars and stunts
+  private inbox: Promise<void> = Promise.resolve();
+  private waiting = 0;
+  private news = false; // myInfo has changed since it was last sent
+  private told = 0;
+  private outbox: Promise<void> = Promise.resolve();
 
   private constructor(code: string, host: boolean, private myInfo: MyInfo, private on: RoomEvents) {
     this.code = code;
@@ -99,13 +105,25 @@ export class Room {
     // If the connection drops, the broker clears what we left behind (an empty retained message).
     const will = { topic: this.base + (this.host ? 'room' : 'info/' + this.myId), payload: '', retain: true };
     this.mq = await Mqtt.connect(BROKERS, 'ud-' + this.myId, will);
-    this.mq.onMessage = (t, payload) => void this.message(t, payload);
+    // One after the other: unlocking takes a moment, and someone's "goodbye" must not overtake their "hello".
+    this.mq.onMessage = (t, payload) => {
+      if (this.waiting > 200) return; // flooded: drop the rest
+      this.waiting++;
+      this.inbox = this.inbox.then(() => this.message(t, payload)).catch(() => {}).finally(() => void this.waiting--);
+    };
     this.mq.onClose = () => {
       if (this.closed) return;
+      const open = this.ready;
       this.stop();
-      this.on.closed('error');
+      if (open) this.on.closed('error'); // (before that, create() or join() reports it)
     };
-    await this.mq.subscribe(this.base + '#');
+    try {
+      await this.mq.subscribe(this.base + '#');
+    } catch (e) {
+      this.closed = true;
+      this.mq.close();
+      throw e;
+    }
   }
 
   private async seal(data: unknown) {
@@ -129,8 +147,12 @@ export class Room {
   }
 
   private async send(topic: string, data: unknown, retain = false) {
-    const payload = await this.seal(data);
-    if (!this.closed) this.mq.publish(this.base + topic, payload, retain);
+    // (also one after the other: the newest news about you must arrive last)
+    this.outbox = this.outbox.then(async () => {
+      const payload = await this.seal(data);
+      if (!this.closed) this.mq.publish(this.base + topic, payload, retain);
+    }).catch(() => {});
+    await this.outbox;
   }
 
   /** Starts a room with a code nobody is using. */
@@ -139,6 +161,7 @@ export class Room {
       const room = new Room(makeCode(), true, info, on);
       await room.open();
       await sleep(800); // a retained "room" message would show up by now
+      if (room.closed) throw new Error('closed'); // the line dropped meanwhile
       if (room.roomSeen) {
         room.closed = true;
         room.mq.close();
@@ -157,6 +180,7 @@ export class Room {
     await room.open();
     for (let i = 0; i < 25 && !room.roomSeen; i++) await sleep(100);
     await sleep(500); // let the retained player list arrive
+    if (room.closed) throw new Error('closed'); // the line dropped meanwhile
     if (!room.roomSeen || room.players.size >= MAX_PLAYERS) {
       room.closed = true;
       room.mq.close();
@@ -181,9 +205,10 @@ export class Room {
       if (!payload) {
         // The host left (or lost the connection).
         if (this.roomSeen && !this.host && !this.closed) {
+          const open = this.ready;
           this.stop();
           this.mq.close();
-          this.on.closed('host-left');
+          if (open) this.on.closed('host-left');
         }
         return;
       }
@@ -193,19 +218,21 @@ export class Room {
     }
     if (!id || id === this.myId || !ID_RE.test(id)) return;
     if (kind === 'info' && !payload) {
-      this.poseTimes.delete(id);
+      for (const times of [this.poseTimes, this.gameTimes, this.rareTimes]) times.delete(id);
       if (this.players.delete(id) && this.ready) this.on.leave(id);
       return;
     }
     if (kind === 'p' && (!this.players.has(id) || !this.allowed(this.poseTimes, id, MAX_POSES_PER_S))) return;
     if (kind === 'g' && (!this.players.has(id) || !this.allowed(this.gameTimes, id, 10))) return;
+    if (kind === 's' && !this.players.has(id)) return;
+    if (kind === 'info' && !this.players.has(id) && this.players.size >= MAX_PLAYERS - 1) return; // room is full: ignore extra players
+    if ((kind === 'info' || kind === 's') && !this.allowed(this.rareTimes, id, 8)) return; // (building a car is a lot of work)
     const data = await this.open_(payload);
     if (data === undefined || this.closed) return;
     if (kind === 'info') {
       const d = data as Partial<MyInfo>;
       if (!validNick(d.nick)) return;
       const known = this.players.get(id);
-      if (!known && this.players.size >= MAX_PLAYERS - 1) return; // room is full: ignore extra players
       const car = CARS.some((c) => c.id === d.car) ? String(d.car) : CARS[0].id;
       const paint = Number.isInteger(d.paint) && d.paint! >= 0 && d.paint! <= 0xffffff ? d.paint! : 0;
       const info: PlayerInfo = { id, nick: d.nick, name: nickName(d.nick), car, paint, foot: d.foot === true, bike: d.bike === true, wear: wearCode(wearFrom(d.wear)), who: characterCode(characterFrom(d.who)) };
@@ -227,6 +254,7 @@ export class Room {
   /** At most this many messages of a kind per player per second. */
   private allowed(times: Map<string, number[]>, id: string, max: number) {
     const now = performance.now();
+    if (times.size > 64) times.clear(); // (made-up ids)
     const list = (times.get(id) ?? []).filter((t) => now - t < 1000);
     if (list.length >= max) return false;
     list.push(now);
@@ -235,7 +263,14 @@ export class Room {
   }
 
   private tick() {
-    if (this.closed || !this.myPose) return;
+    if (this.closed) return;
+    // News about me at most a few times a second: only the last of a quick series matters.
+    if (this.news && performance.now() - this.told > 250) {
+      this.news = false;
+      this.told = performance.now();
+      void this.send('info/' + this.myId, this.myInfo, true);
+    }
+    if (!this.myPose) return;
     if (this.mq.backlog > 4096) return; // slow line: skip this one
     void this.send('p/' + this.myId, this.myPose);
   }
@@ -248,7 +283,7 @@ export class Room {
   /** My car or paint changed. */
   setInfo(info: MyInfo) {
     this.myInfo = info;
-    if (this.ready && !this.closed) void this.send('info/' + this.myId, info, true);
+    this.news = this.ready;
   }
 
   sendGame(msg: Msg) {

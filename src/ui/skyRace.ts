@@ -9,6 +9,7 @@ import { SKY_SPOTS, Race, skyTrack, skyUnlocked, finishRace, medal } from '../ga
 import { addTrackPhysics } from '../game/mapPhysics';
 import { buildTrack } from '../art/loopMeshes';
 import { beam } from '../art/markers';
+import { mergePlain } from '../art/tiles';
 import { sound } from '../audio/sound';
 import { confetti, h, button, dialog, toast } from './ui';
 
@@ -47,7 +48,7 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
       const m = o as THREE.Mesh;
       if (m.isMesh && (m.material as THREE.MeshLambertMaterial).color?.getHex() === 0xffd21f) m.material = blue;
     });
-    scene.add(mesh);
+    scene.add(mergePlain(mesh));
     for (const c of addTrackPhysics(world, [track])) colliders.add(c);
     const b = beam('start', 6);
     b.position.set(spots[i].x, 0, spots[i].z);
@@ -67,6 +68,7 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
     race = new Race(skyTrack(i));
     race.toCheckpoint(car());
     countdown = 3;
+    told = false;
     markers.visible = false;
     quitButton.textContent = `✖ ${t('raceQuit')}`;
     hud.classList.remove('hidden');
@@ -93,8 +95,10 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
       if (go) start(i);
     });
 
+  let told = false; // the result has been shown
   const finish = (time: number) =>
     flow(async () => {
+      told = true;
       const i = number, coins = finishRace(progress, i, time), m = medal(i, time);
       save();
       sound.fanfare();
@@ -126,7 +130,6 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
         return;
       }
       race.step(car(), dt);
-      if (race.done) finish(race.time);
     },
     frame(busy: boolean) {
       // A track that has just opened: say so and put up its start spot.
@@ -140,6 +143,7 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
         known = count;
       }
       if (race) {
+        if (race.done && !told) finish(race.time); // (flow() skips it while another dialog is open: try again)
         clock.textContent = `⏱ ${fmtRace(race.time)} s`;
         const text = countdown > 0 ? String(Math.ceil(countdown)) : race.time > 0 && race.time < 1 ? t('raceGo') : '';
         if (big.textContent !== text) big.textContent = text;
