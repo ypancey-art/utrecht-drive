@@ -11,6 +11,8 @@ import { Car, groundOffset } from './game/car';
 import { Input } from './game/input';
 import { placeScenery } from './game/scenery';
 import { WaterMap } from './game/water';
+import { mapGround, setSafeGround } from './game/bike';
+import { Tumbler } from './art/tumble';
 import { buildDyke } from './game/railway';
 import { placePlaygrounds, trampolines } from './game/playgrounds';
 import { buildPlaygrounds } from './art/playgroundMeshes';
@@ -108,7 +110,7 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.
 /** Moves a car model to match its physics body (body, wheels, steering, spin, fade). */
 const _q = new THREE.Quaternion(), _wq = new THREE.Quaternion(), _sq = new THREE.Quaternion(), _v = new THREE.Vector3();
 const _e = new THREE.Euler(), Z = new THREE.Vector3(0, 0, -1);
-function syncModel(model: CarModel, car: Car) {
+function syncModel(model: CarModel, car: Car, dt = 1 / 60) {
   const p = car.body.translation(), r = car.body.rotation();
   _q.set(r.x, r.y, r.z, r.w);
   model.body.position.set(p.x, p.y, p.z);
@@ -120,7 +122,7 @@ function syncModel(model: CarModel, car: Car) {
     _wq.setFromEuler(_e.set(0, s.steering, 0));
     w.quaternion.copy(_q).multiply(_wq).multiply(_sq.setFromAxisAngle(Z, s.rotation));
   });
-  model.animate?.(car.speed, car.wheelState(0).steering);
+  model.animate?.(car.speed, car.wheelState(0).steering, dt, car.ride ?? undefined);
   model.setOpacity(car.sinking ? Math.max(0, Math.min(1, 1 - (car.sinking - 1.6) / 1.4)) : 1);
 }
 
@@ -218,6 +220,7 @@ async function start() {
   const loopColliders = addLoopPhysics(world, freeLoops);
   // Things built in the city builder: added to the scene and the physics (also later, when built).
   scene.add(buildEdgeWall());
+  setSafeGround(mapGround(map, water, scenery.grid)); // where a fallen bike may be put back
   const postOk = (x: number, z: number) => scenery.grid.edgeDistance(x, z) > 1.2;
   const addBuilt = (id: string) => {
     const ramps = (map.ramps ?? []).filter((r) => r.build === id), loops = (map.loops ?? []).filter((l) => l.build === id);
@@ -403,7 +406,7 @@ async function start() {
   people.want = isTouch ? 7 : 10;
   people.open = (ax, az, bx, bz) => doors.open(ax, az, bx, bz);
   people.sees = (ax, az, bx, bz) => doors.sees(ax, az, bx, bz);
-  const crashFx = makeCrashFx(scene);
+  const crashFx = makeCrashFx(scene), tumbler = new Tumbler(scene);
   let shake = 0; // camera shake after hitting someone
   people.onHit = (strength, x, z) => {
     if (!jobs?.active && !streetRace?.racing) police.addPersonHit(); // on the job or racing the police leave you alone
@@ -1145,7 +1148,7 @@ async function start() {
   };
   let streetTimer = 0;
   let firstFrame = true;
-  let crashLoud = 0, lastCrashSound = 0;
+  let crashLoud = 0, lastCrashSound = 0, seenFall: object | null = null;
   let frameAvg = 16, lastResize = 0, frameNo = 0;
   const STOP: Parameters<Car['update']>[0] = { throttle: 0, steer: 0, handbrake: true };
 
@@ -1179,6 +1182,7 @@ async function start() {
         : [];
       // At most 3 physics steps per frame: on a slow frame, drop time instead of piling up work.
       acc = Math.min(acc, world.timestep * 3);
+      if (car.ride) car.ride.parked = walking;
       while (acc >= world.timestep) {
         if (car.sinking) car.updateSinking(world.timestep);
         else car.update(walking ? STOP : onBicycle() ? cycling.step(car, controls, foot!.shift, world.timestep, () => sound.bell()) : controls, world.timestep);
@@ -1255,7 +1259,7 @@ async function start() {
       }
 
       // Upside down with no wheel on anything (not while riding through a loop).
-      flippedTime = !skyRace.racing && car.flipped && !car.grounded ? flippedTime + dt : 0;
+      flippedTime = !skyRace.racing && !car.fallen && car.flipped && !car.grounded ? flippedTime + dt : 0;
       if (flippedTime > 2) {
         spawn();
         flippedTime = 0;
@@ -1264,7 +1268,20 @@ async function start() {
 
       // Stunts earn ⚡ points: time in the air, loops (upside down on the wheels and back),
       // landing high up, and keeping up a high speed.
-      if (!car.sinking) {
+      // A bike that went down: a bang, stars, and no points for the jump.
+      const fall = car.ride?.fall ?? null;
+      if (fall && fall !== seenFall) {
+        crashLoud = 0;
+        const bang = onBicycle() ? 0.25 : 0.7;
+        sound.crash(bang);
+        crashFx.burst(cp.x, cp.z, bang, Math.max(0, cp.y - 0.6));
+        if (!onBicycle()) shake = Math.max(shake, 0.5);
+      }
+      seenFall = fall;
+      if (car.fallen) {
+        stunts.air = 0;
+        stunts.inverted = false;
+      } else if (!car.sinking) {
         const q = car.body.rotation();
         const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
         if (!car.grounded) {
@@ -1414,21 +1431,23 @@ async function start() {
     }
 
     // Sync visuals.
-    syncModel(model, car);
-    model.seated?.(!foot!.walker);
+    syncModel(model, car, paused ? 0 : dt);
+    model.seated?.(!foot!.walker && !car.fallen);
+    tumbler.update(paused ? 0 : dt, car.ride?.fall ?? null, progress.wear, progress.who);
     eggs.update(now / 1000, progress.eggsFound);
     remotes.update3d(dt);
     if (room) {
       const bp = car.body.translation(), bq = car.body.rotation();
       const w = foot!.walker;
       if (w) room.setPose([w.x, w.y - EYE + 0.6, w.z, 0, Math.sin(-w.heading / 2), 0, Math.cos(-w.heading / 2), w.speed, 0]);
-      else room.setPose([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w, car.sinking ? 0 : car.speed, car.wheelState(0).steering]);
+      else room.setPose([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w, car.sinking ? 0 : car.speed, car.fallen ? 0 : car.wheelState(0).steering]);
     }
     const walker = foot!.walker;
     const p = walker ?? car.body.translation();
     const r = car.body.rotation();
     if (walker) tmp.set(Math.cos(walker.heading), 0, Math.sin(walker.heading));
     else tmp.set(1 - 2 * (r.y * r.y + r.z * r.z), 0, 2 * (r.x * r.z - r.w * r.y));
+    if (car.ride?.fall && !walker) tmp.set(Math.cos(car.ride.fall.heading), 0, Math.sin(car.ride.fall.heading)); // (not spinning along with the bike)
     if (tmp.lengthSq() > 0.01) fwd.copy(tmp.normalize());
     // The camera stays a fixed distance behind the car at any speed: only its direction and
     // height are smoothed (smoothing the position made it fall far behind when driving fast).
@@ -1436,7 +1455,7 @@ async function start() {
     camFwd.lerp(fwd, 1 - Math.exp(-dt * 5));
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
-    const far = view === 1 ? 1.6 : 1, bonnet = view === 2 && !walker && !skyRace.racing, way = lookBack ? -1 : 1;
+    const far = view === 1 ? 1.6 : 1, bonnet = view === 2 && !walker && !skyRace.racing && !car.fallen, way = lookBack ? -1 : 1;
     const camY = p.y + (walker ? 2.6 : 4) * far;
     camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, way * far * (walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9));
     camera.position.copy(camPos);

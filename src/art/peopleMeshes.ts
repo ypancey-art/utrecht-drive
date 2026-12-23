@@ -263,18 +263,18 @@ export function makeCrashFx(scene: THREE.Scene) {
     return tex;
   };
   return {
-    burst(x: number, z: number, strength: number) {
+    burst(x: number, z: number, strength: number, y = 0) {
       const words = WORDS[getLang()] ?? WORDS.nl;
       const mat = new THREE.SpriteMaterial({ map: wordTexture(pick(words)), transparent: true, depthTest: false });
       const sp = new THREE.Sprite(mat);
-      sp.position.set(x, 4.2, z);
+      sp.position.set(x, y + 4.2, z);
       sp.renderOrder = 10;
       scene.add(sp);
       live.push({ obj: sp, t: 0, life: 0.8, grow: 1.2 + strength * 0.9, mat });
       for (let i = 0; i < 6 + Math.round(strength * 8); i++) {
         const m = new THREE.MeshBasicMaterial({ color: i % 3 ? 0xffd21f : 0xffffff, side: THREE.DoubleSide, transparent: true });
         const st = new THREE.Mesh(starGeo, m);
-        st.position.set(x, 1.2, z);
+        st.position.set(x, y + 1.2, z);
         st.scale.setScalar(1.5);
         const a = Math.random() * Math.PI * 2;
         const v = 3 + Math.random() * 4 * (0.5 + strength);
