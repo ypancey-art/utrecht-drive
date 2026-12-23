@@ -76,6 +76,32 @@ export class RoadGraph {
     return best;
   }
 
+  /** All nodes between minD and maxD metres from (x, z). */
+  around(x: number, z: number, minD: number, maxD: number): number[] {
+    const out: number[] = [], c = this.cell;
+    for (let cx = Math.floor((x - maxD) / c); cx <= Math.floor((x + maxD) / c); cx++)
+      for (let cz = Math.floor((z - maxD) / c); cz <= Math.floor((z + maxD) / c); cz++)
+        for (const i of this.grid.get(`${cx},${cz}`) ?? []) {
+          const d = Math.hypot(this.pts[i][0] - x, this.pts[i][1] - z);
+          if (d >= minD && d <= maxD && this.edges[i].length) out.push(i);
+        }
+    return out;
+  }
+
+  private part: Int32Array | null = null;
+  /** Which connected piece of the network a node is in: only within one piece is there a route. */
+  piece(i: number): number {
+    if (!this.part) {
+      const part = (this.part = new Int32Array(this.pts.length).fill(-1));
+      for (let s = 0; s < part.length; s++) {
+        if (part[s] >= 0) continue;
+        part[s] = s;
+        for (const todo = [s]; todo.length; ) for (const nb of this.edges[todo.pop()!]) if (part[nb] < 0) (part[nb] = s), todo.push(nb);
+      }
+    }
+    return this.part[i];
+  }
+
   /** A* shortest path between two graph nodes; returns the list of points (empty if unreachable). */
   route(from: number, to: number): Pt[] {
     if (from < 0 || to < 0) return [];

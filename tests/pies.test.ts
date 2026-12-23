@@ -34,7 +34,7 @@ test('a round: throw, hit, others join, it ends or is left, and everyone walks o
   fight.throwPie();
   for (let i = 0; i < 90; i++) fight.update(1 / 60);
   assert.ok(fight.busy && first.held && fight.fighters.has(first), 'a hit starts the fight');
-  assert.ok(fight.fighters.size >= 3 && fight.fighters.size <= 8);
+  assert.ok(fight.fighters.size >= 5 && fight.fighters.size <= 8, `${fight.fighters.size} in the fight`);
   for (let i = 0; i < 600; i++) {
     if (i % 40 === 0) fight.throwPie();
     fight.update(1 / 60);

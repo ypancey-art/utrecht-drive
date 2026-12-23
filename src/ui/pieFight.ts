@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { t } from '../i18n';
-import { Pies, aim, toward, STACK, ROUND, MAX_FIGHTERS, MAX_SPLATS, MAX_PIES, type Pie, type Target } from '../game/pies';
+import { Pies, aim, toward, STACK, ROUND, MAX_FIGHTERS, MIN_FIGHTERS, MAX_SPLATS, MAX_PIES, type Pie, type Target } from '../game/pies';
 import type { People, Person } from '../game/people';
 import type { Walker } from '../game/walker';
 import { EYE } from '../game/walker';
@@ -83,8 +83,9 @@ export function pieFight(d: Deps) {
   document.body.append(cream, throwBtn, stopBtn);
   window.addEventListener('keydown', (e) => isKey(e, 'throw') && !isOpen() && throwPie());
 
-  let count = 0, left = 0, score = 0, cooldown = 0, creamT = 0;
-  const fighters = new Map<Person, { wait: number; duck: number }>();
+  let count = 0, left = 0, score = 0, cooldown = 0, creamT = 0, more = 0;
+  /** again: seconds until someone on the way here looks where you are now. */
+  const fighters = new Map<Person, { wait: number; duck: number; again: number }>();
   const running = () => left > 0;
 
   function take() {
@@ -93,11 +94,46 @@ export function pieFight(d: Deps) {
     toast(t('pieGot'), 3);
   }
 
+  const off = (p: Person, w: Walker) => Math.hypot(p.x - w.x, p.z - w.z);
+  const clear = (p: Person, w: Walker) => d.people.sees(p.x, p.z, w.x, w.z);
+
+  /** Joins in: from close by at once, from further away they come running. */
   function join(p: Person) {
     const w = d.walker();
-    if (!w || fighters.has(p) || fighters.size >= MAX_FIGHTERS || p.held) return;
-    d.people.hold(p, [w.x, w.z]);
-    fighters.set(p, { wait: 1.5 + Math.random() * 2, duck: 0 });
+    if (!w || fighters.has(p) || fighters.size >= MAX_FIGHTERS || p.held || p.kind !== 'walker') return;
+    if (off(p, w) < 13 && clear(p, w)) d.people.hold(p, [w.x, w.z]);
+    else d.people.run(p, [w.x, w.z]);
+    fighters.set(p, { wait: 1 + Math.random() * 2, duck: 0, again: 1 });
+  }
+
+  /** Not all in one line behind each other: opponents shuffle sideways, round you, until each has their own place. */
+  function spread(p: Person, w: Walker, far: number, dt: number) {
+    const me = Math.atan2(p.z - w.z, p.x - w.x);
+    let push = 0;
+    for (const o of fighters.keys()) {
+      if (o === p || !o.held) continue;
+      const gap = me - Math.atan2(o.z - w.z, o.x - w.x), g = Math.atan2(Math.sin(gap), Math.cos(gap));
+      if (Math.abs(g) < 0.45) push += g > 0 || (g === 0 && p.x > o.x) ? 1 : -1;
+    }
+    const turn = Math.sign(push) * 1.8 * dt, out = far < 4 ? 1.8 * dt : 0;
+    if (!turn && !out) return;
+    const x = p.x - Math.sin(me) * turn + Math.cos(me) * out, z = p.z + Math.cos(me) * turn + Math.sin(me) * out;
+    // (looking a step further: not up against a wall)
+    if (!d.people.open(p.x, p.z, x + (x - p.x) * 20, z + (z - p.z) * 20)) return;
+    p.x = p.lx = x;
+    p.z = p.lz = z;
+  }
+
+  /** Never too few: whoever is nearest comes running, else somebody new from a door or round a corner. */
+  function invite(w: Walker, n: number) {
+    const near = d.people.list.filter((p) => p.kind === 'walker' && p.down <= 0 && !p.held && !fighters.has(p) && off(p, w) < 45).sort((a, b) => off(a, w) - off(b, w));
+    while (fighters.size < n) {
+      const p = near.shift() ?? d.people.summon(w.x, w.z, w.heading);
+      if (!p) return;
+      const before = fighters.size;
+      join(p);
+      if (fighters.size === before) return;
+    }
   }
 
   /** Begins a round with this person; others nearby want in. */
@@ -109,12 +145,9 @@ export function pieFight(d: Deps) {
     score = 0;
     if (!count) count = STACK;
     if (first) join(first);
-    for (const p of d.people.list) if (p.kind === 'walker' && p.down <= 0 && Math.hypot(p.x - w.x, p.z - w.z) < 22) join(p);
-    // Nobody about: friends come round the corner.
-    for (let i = fighters.size; i < 3; i++) {
-      const a = w.heading + (i - 1) * 0.7;
-      join(d.people.placeAt('walker', w.x + Math.cos(a) * (8 + i), w.z + Math.sin(a) * (8 + i), a + Math.PI));
-    }
+    more = 0;
+    for (const p of d.people.list) if (p.down <= 0 && off(p, w) < 22) join(p);
+    invite(w, MIN_FIGHTERS + 1);
     toast(t('pieStart'), 2.5);
     return true;
   }
@@ -170,6 +203,8 @@ export function pieFight(d: Deps) {
       for (const [x, z] of d.stalls) {
         const far = Math.hypot(x - w.x, z - w.z);
         if (far < 3.5 && count < STACK && (!best || far < best.d)) best = { d: far, label: t('pieTake'), act: take };
+        // Pies in hand at the stall: everybody here is up for it.
+        if (far < 3.5 && count >= STACK && !running() && d.free() && (!best || far < best.d)) best = { d: far, label: t('pieAsk'), act: () => void start(null) };
       }
       return best;
     },
@@ -183,7 +218,8 @@ export function pieFight(d: Deps) {
       if (running()) {
         left -= dt;
         if (left <= 0) (left = 1e-6), stop(true);
-        else if (!w || Math.hypot(...nearestFighter(w)) > 45) stop(false);
+        else if (!w || Math.hypot(...nearestFighter(w)) > 70) stop(false);
+        else if ((more -= dt) <= 0) (more = 0.5), invite(w, MIN_FIGHTERS + 1);
       }
       const all = targets();
       if (w) all.push({ who: 'me', x: w.x, y: w.y - EYE, z: w.z });
@@ -195,8 +231,25 @@ export function pieFight(d: Deps) {
         f.duck -= dt;
         if (!w) continue;
         p.face = [w.x, w.z];
-        const far = Math.hypot(w.x - p.x, w.z - p.z);
-        if (far > 12) (p.x += ((w.x - p.x) / far) * 2.5 * dt), (p.z += ((w.z - p.z) / far) * 2.5 * dt);
+        const far = off(p, w);
+        if (far > 75) { // left behind
+          fighters.delete(p);
+          d.people.release(p);
+          continue;
+        }
+        if (!p.held) {
+          // On the way here, along the paths (somebody else may still be coming round the corner).
+          if (p.down > 0) continue;
+          if (far < 10 && clear(p, w)) d.people.hold(p, [w.x, w.z]);
+          else if ((f.again -= dt) <= 0) (f.again = 1), d.people.run(p, [w.x, w.z]);
+          continue;
+        }
+        if (far > 17 || (far > 6 && (f.again -= dt) <= 0 && !clear(p, w))) {
+          f.again = 1;
+          d.people.run(p, [w.x, w.z]);
+          continue;
+        }
+        spread(p, w, far, dt);
         if ((f.wait -= dt) <= 0 && far < 18) {
           f.wait = 2.5 + Math.random() * 2.5;
           p.emote = { name: 'throw', t: 0 };

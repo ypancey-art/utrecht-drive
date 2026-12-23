@@ -46,6 +46,9 @@ function starGeometry(r: number) {
 }
 const starMat = new THREE.MeshBasicMaterial({ color: 0xffd21f, side: THREE.DoubleSide });
 const starGeo = starGeometry(0.11);
+/** The piece of cake in the hand of somebody eating at a cake stall (shared). */
+const cakeGeo = colored(new THREE.CylinderGeometry(0.11, 0.09, 0.09, 8), 0xffb3cf);
+const HAND = new THREE.Vector3(0.52, 1.12, 0.12);
 
 export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVisual {
   const root = new THREE.Group(); // position + heading
@@ -99,6 +102,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   const PIVOT = 0.9 * s; // tumble around the middle of the body
   scene.add(root);
   const shadows = shadowSwitch([root, bikeRoot]);
+  let cake: THREE.Mesh | null = null, turn = Math.floor(Math.random() * 4);
   return {
     sync(x, z, heading, phase, fallen, flight, size = 1, e = null, gait = 'walk') {
       // Far away: hidden, and no animation work (unless flying after a crash).
@@ -125,7 +129,11 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
         const seated = kind === 'cyclist' && !flight;
         toon.root.position.set(seated ? RIDER_X * s : 0, seated ? RIDER_Y * s : 0, 0);
         const move: Move = flight ? { name: 'fall', t: 0 } : seated ? { name: 'ride', crank: phase } : e ? { name: e.name === 'idle' ? 'idle' : 'talk', t: e.t } : { name: 'walk', phase, run: gait === 'jog' ? 0.6 : 0, skip: gait === 'skip' };
-        toon.pose(move, flight || !e || e.name === 'idle' ? null : e);
+        // Further away the pose changes every second or third frame: nobody sees it and it saves work.
+        if (d < 25 || flight || ++turn % (d < 50 ? 2 : 3) === 0) toon.pose(move, flight || !e || e.name === 'idle' ? null : e);
+        const eating = e?.name === 'eat' && !flight && d < 40;
+        if (eating && !cake) (cake = new THREE.Mesh(cakeGeo, mat)), cake.position.copy(HAND).multiplyScalar(s), body.add(cake);
+        if (cake) cake.visible = eating;
       }
       dizzy.visible = !!flight && fallen > 0.6;
       if (dizzy.visible) {
@@ -161,7 +169,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
       scene.remove(bikeRoot);
       for (const r of [root, bikeRoot])
         r.traverse((o) => {
-          if (o instanceof THREE.Mesh && o.geometry !== starGeo) o.geometry.dispose();
+          if (o instanceof THREE.Mesh && o.geometry !== starGeo && o.geometry !== cakeGeo) o.geometry.dispose();
         });
       wheels = [];
     },

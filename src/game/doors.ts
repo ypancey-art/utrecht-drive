@@ -44,6 +44,39 @@ export class Doors {
     return spot;
   }
 
+  /** Is this spot at least `by` metres from every street? */
+  offRoad(x: number, z: number, by = 0) {
+    return this.roads.edgeDistance(x, z) >= by;
+  }
+
+  /** Can you walk straight from a to b: no wall, hedge or water in between, and b not indoors? (A street is fine.)
+   *  outside: a is known to be outdoors, so with no wall in between b is too. */
+  open(ax: number, az: number, bx: number, bz: number, outside = false): boolean {
+    const walls = this.wallsNear(ax, az, bx, bz), d = Math.hypot(bx - ax, bz - az);
+    for (const w of walls) if (crosses(ax, az, bx, bz, w)) return false;
+    let last: Pt[] | null = null;
+    if (!outside) for (const w of walls) {
+      if (w.building && w.building !== last && pointInPolygon(bx, bz, w.building)) return false;
+      last = w.building;
+    }
+    for (let t = 0; t <= d; t += 1.5) if (this.water.contains(ax + ((bx - ax) * t) / (d || 1), az + ((bz - az) * t) / (d || 1))) return false;
+    return !this.water.contains(bx, bz);
+  }
+
+  /** Is there no building between a and b? */
+  sees(ax: number, az: number, bx: number, bz: number): boolean {
+    for (const w of this.wallsNear(ax, az, bx, bz)) if (w.building && crosses(ax, az, bx, bz, w)) return false;
+    return true;
+  }
+
+  private wallsNear(ax: number, az: number, bx: number, bz: number) {
+    const walls: Wall[] = []; // (some twice, no matter)
+    for (let cx = Math.floor((Math.min(ax, bx) - 1) / CELL); cx <= Math.floor((Math.max(ax, bx) + 1) / CELL); cx++)
+      for (let cz = Math.floor((Math.min(az, bz) - 1) / CELL); cz <= Math.floor((Math.max(az, bz) + 1) / CELL); cz++)
+        for (const w of this.cells.get(cx * 4096 + cz) ?? []) walls.push(w);
+    return walls;
+  }
+
   private search(x: number, z: number): Pt | null {
     const walls = new Set<Wall>();
     for (let cx = Math.floor((x - REACH - 1) / CELL); cx <= Math.floor((x + REACH + 1) / CELL); cx++)

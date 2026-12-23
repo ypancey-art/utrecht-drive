@@ -7,3 +7,4 @@ export const BOUNCE_GRAVITY = 14; // floatier, on a trampoline
 export const PEDAL = 7, PEDAL_HARD = 10.5; // the player's bicycle
 export const STROLL = 1.75, JOG = 3.6, RIDE = 6; // people in the city
 export const JOGGERS = 0.16, SKIPPERS = 0.14; // the share of them that jogs or skips
+export const HURRY = 7; // running to join a pie fight
