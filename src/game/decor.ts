@@ -9,6 +9,7 @@ import { bikeSpots, parkingBays } from './parked';
 import { placePlaygrounds, trampolines } from './playgrounds';
 import { smashPlaces } from './smash';
 import { EGGS } from './eggs';
+import { KEEP_CLEAR } from './flyPlaces';
 
 export type DecorKind = 'tulips' | 'bench' | 'gnome' | 'flamingo' | 'toadstool' | 'planter' | 'sunflowers' | 'picnic' | 'parasol' | 'stall';
 export interface Decor { kind: DecorKind; x: number; z: number; yaw: number; seed: number }
@@ -71,6 +72,7 @@ export function* decorSteps(map: MapData, grid: RoadGrid, trees: Tree[], water: 
   for (const i of play.items) keep(i.x, i.z, Math.hypot(i.half[0], i.half[2]) + 1.5);
   for (const t of trampolines(play)) keep(t.x, t.z, 3);
   for (const e of EGGS) keep(e.x, e.z, 4);
+  for (const [x, z, r] of KEEP_CLEAR) keep(x, z, r);
   for (const b of parkingBays(map, grid, wet)) keep(b.x, b.z, 3.2);
   yield;
   for (const b of bikeSpots(map, grid, wet)) keep(b.x, b.z, 1.8);

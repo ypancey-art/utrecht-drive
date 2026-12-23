@@ -50,8 +50,8 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 4px s
 .key { display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; border: 3px solid var(--ink); border-radius: 11px; background: linear-gradient(#fff 60%, #e6ecfa); box-shadow: 0 4px 0 var(--ink); font: 900 18px var(--round); color: var(--ink); }
 .key.wide { font-size: 16px; padding: 0 12px; }
 .key.small { position: absolute; top: 8px; right: 8px; min-width: 28px; height: 28px; font-size: 16px; padding: 0 6px; border-width: 2px; border-radius: 8px; box-shadow: 0 2px 0 var(--ink); }
-.card:has(.key-groups) { width: min(1120px, 100%); }
-.key-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+.card:has(.key-groups) { width: min(1340px, 100%); }
+.key-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(268px, 1fr)); gap: 14px; }
 .key-group { border: 3px solid var(--ink); border-radius: 20px; padding: 4px 12px 12px; }
 .key-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
 .key-icon { font-size: 24px; width: 30px; text-align: center; }
@@ -220,3 +220,10 @@ body.playing .pad, body.playing #talk, body.playing #use-btn { display: none; }
 @media (max-height: 520px) { .home-row button { height: 50px; min-width: 50px; font-size: 26px; } #home-panel { bottom: 6px; padding: 6px 10px 10px; gap: 5px; } #home-panel canvas { width: min(260px, 60vh); } }
 @media (max-width: 600px) { #home-top { top: 74px; font-size: 20px; } .home-row { gap: 6px; } .home-row button { min-width: 56px; height: 58px; } }
 @media (min-width: 900px) { body.indoors #talk { left: 16px; bottom: 16px; transform: none; width: 330px; } }
+
+/* --- Flying --- */
+#fly-hint { background: rgba(255, 248, 234, 0.92); color: var(--ink); border: 2.5px solid var(--ink); border-radius: 14px; font-weight: 900; font-size: 16px; padding: 4px 12px; }
+#pie-btn { background: var(--berry); border: 3px solid var(--ink); box-shadow: 0 5px 0 var(--ink); }
+#pie-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+#polaroid { background: #fff; border: 3px solid var(--ink); border-radius: 10px; padding: 10px 10px 8px; box-shadow: 0 8px 0 rgba(29, 43, 82, 0.55); font-weight: 900; font-size: 18px; text-align: center; color: var(--ink); }
+#polaroid img { border-radius: 4px; margin-bottom: 6px; }

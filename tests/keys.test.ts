@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { KEYS, isKey, keyNames, pressed, shortcut, type Situation } from '../src/game/keys';
 
 const press = (code: string, key: string, more = {}) => ({ code, key, ctrlKey: false, metaKey: false, altKey: false, repeat: false, ...more });
-const EVERYWHERE: Situation[] = ['car', 'bike', 'foot', 'inside'];
+const EVERYWHERE: Situation[] = ['car', 'bike', 'foot', 'inside', 'fly'];
 
 test('no key does two things in one situation, and every key is explained in both languages', () => {
   for (const now of EVERYWHERE) {
@@ -25,6 +25,8 @@ test('shortcuts: by situation, never on a screen, while typing, held down or wit
   assert.equal(shortcut(press('Space', ' '), 'car', false), 'handbrake');
   assert.equal(shortcut(press('Space', ' '), 'bike', false), 'bell');
   assert.equal(shortcut(press('Space', ' '), 'foot', false), 'jump');
+  assert.equal(shortcut(press('KeyF', 'f'), 'fly', false), 'pie');
+  assert.equal(shortcut(press('KeyF', 'f'), 'foot', false), 'throw');
   assert.equal(shortcut(press('Slash', '?'), 'car', false), 'help');
   for (const k of KEYS) for (const code of k.codes) assert.equal(shortcut(press(code, code.startsWith('Key') ? code.slice(3).toLowerCase() : code), k.when[0], true), null, `${k.id} on a screen`);
   for (const bad of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }, { target: { tagName: 'INPUT' } }]) assert.equal(shortcut(press('KeyM', 'm', bad), 'car', false), null);

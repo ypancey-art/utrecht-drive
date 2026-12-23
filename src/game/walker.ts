@@ -6,6 +6,8 @@ import { BACK, BOUNCE_GRAVITY, GRAVITY, JUMP, PICK_UP, RUN, TURN, WALK } from '.
 export interface WalkInput { move: number; turn: number; run: boolean; jump: boolean }
 
 const HALF = 0.5, R = 0.35;
+/** After falling this far (m) a parachute opens, and you float down (m/s; gravity adds as much again). */
+const OPEN_AFTER = 7, FLOAT = 3.5;
 /** Capsule centre above the feet. */
 export const EYE = HALF + R;
 
@@ -24,6 +26,9 @@ export class Walker {
   heading: number; // radians, 0 = +x, positive towards +z
   speed = 0;
   airborne = false;
+  /** Falling from high up: a parachute has opened. */
+  chute = false;
+  private from = 0; // where the fall began
   private vy = 0;
   private pace = 0; // signed speed along the heading
   private pull = GRAVITY;
@@ -72,6 +77,7 @@ export class Walker {
     const speed = this.pace;
     if (input.jump && !this.airborne) this.vy = JUMP;
     this.vy = Math.max(-20, this.vy - this.pull * dt);
+    if (this.chute) this.vy += (Math.max(this.vy, -FLOAT) - this.vy) * Math.min(1, dt * 6);
     let dx = Math.cos(this.heading) * speed * dt, dz = Math.sin(this.heading) * speed * dt;
     if (this.hop.t > 0) {
       this.hop.t -= dt;
@@ -93,6 +99,11 @@ export class Walker {
     if (!this.airborne) {
       if (this.vy < 0) this.vy = 0;
       this.pull = GRAVITY;
+      this.chute = false;
+      this.from = this.y;
+    } else {
+      this.from = Math.max(this.from, this.y);
+      if (this.from - this.y > OPEN_AFTER) this.chute = true;
     }
     // Against a wall you don't keep your speed.
     if (Math.abs(this.pace) > this.speed + 1.5) this.pace = Math.sign(this.pace) * (this.speed + 1.5);
@@ -124,8 +135,13 @@ export class Walker {
     this.airborne = vy > 0;
   }
 
+  /** This is where you stand now (out of an aircraft, up on a roof): falling in the water brings you back here. */
+  settle() {
+    this.dry = { x: this.x, y: this.y, z: this.z };
+  }
+
   private moveTo(x: number, y: number, z: number) {
-    Object.assign(this, { x, y, z, vy: 0, speed: 0, pace: 0 });
+    Object.assign(this, { x, y, z, vy: 0, speed: 0, pace: 0, from: y, chute: false });
     this.collider.setTranslation({ x, y, z });
   }
 

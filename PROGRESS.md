@@ -20,7 +20,7 @@ Read this first in a new session, together with `PLAN.md`. The current state com
 | `tests/` | `world.ts` = the real city without a screen, `walk.ts` = a real walker, `broker.ts` = a pretend relay |
 
 - x = east, z = south, in metres. A car's front = +x, its right = +z
-- Dev only: `?at=x,z,deg`, `?grade=g5`, `?wanted=2`, `?garage=sedan`, `?people`, `?job=taxi`, `?loot=1..4`, `?race=1..4`, `?sky=1..3`, `?event=dog`, `?home=1..16`, `?shop=1..3`, `?talk`, `?bike`, `?pies`
+- Dev only: `?at=x,z,deg`, `?grade=g5`, `?wanted=2`, `?garage=sedan`, `?people`, `?job=taxi`, `?loot=1..4`, `?race=1..4`, `?sky=1..3`, `?event=dog`, `?home=1..16`, `?shop=1..3`, `?talk`, `?bike`, `?pies`, `?fly=plane|heli|glider|tower`
 
 ## How it stays fast
 Test machine: MacBook, 2 cores, Intel Iris Plus 640. What costs time is the number of draw calls (processor) and then the number of corners (graphics chip).
@@ -47,14 +47,7 @@ Measured on 2026-12-23, before → after (built as published but with the test p
 - After about ten loads in one tab, one load takes much longer. The old version did that too
 
 ## In progress / next
-- PR for branch `optimize`
-- Next: flying (plane, helicopter, hang glider from the highest building). Advice from the measurements:
-  - From above you see all tiles at once instead of the few in a street. Fog ends at 740 m and the camera stops at 760 m: keep that, and hide lamps, kerbs, flowers, people and parked cars from a certain height or distance
-  - Shadows cover 60 m around the player: switch them off high up
-  - If there are still too many draw calls: a second, simple set of tiles of 400 to 600 m for what is far away (walls and roofs without windows), made during start-up
-  - Traffic, people and police need not run while you are high up
-  - The walls at the map's edge are only 20 m high (`mapPhysics.ts`): turn an aircraft round softly before the edge
-  - Rooms refuse a player above 300 m, faster than 120 m/s or 1500 m from the centre (`room.ts`): stay inside that. Older versions of the game don't know new vehicles
+- PR for branch `flying`
 - Never tried: a real phone, Safari, and how it feels to a child
 - Small things left: about 1 in 100 cat, ball or parcel places may be closed in; a message can briefly cover the race clock; on phones the talk panel lies over the map; on a computer the distance under the arrow touches the talk buttons during a party event
 
@@ -86,6 +79,16 @@ Measured on 2026-12-23, before → after (built as published but with the test p
 - Borrowed cars use the job `loan` mechanism; "Roep mijn eigen auto" in the menu; R = back into the car. Walking is not saved: a reload starts in the car
 - Other players: info has `foot: true` (new games draw a person; older ones show a car at walking pace)
 - Tests: tests/walker
+
+### Flying
+- `src/game/flight.ts` = how the three aircraft fly (own simple rules, no Rapier body: it only feels for walls and ground with rays and a ball). They level themselves; nobody touching anything flies level, climbs over houses (plane) and turns back 62 m before the edge. Ceiling 200 m. `Parachute` takes you over everything to `safeLanding` (dry footpath with a free walk to the streets)
+- `src/game/flyPlaces.ts` = every place: runway (-590,422), helipads (100,70), (-252,-324), (612,-144), the highest building (60 m, at -493,505) with lift and ladder, warm air, ring courses, balloons, photo spots, pie targets, cat roofs. Runway, pads and targets are painted into the ground (`paintFlyPlaces`), so they cost no draw calls. Decorations stay away through `KEEP_CLEAR`
+- `src/ui/flying.ts` = boarding, lift, ladder, crash, activities. While flying the walker is moved along by an `onFoot` script, so "one thing at a time", missions, police and rooms see someone on foot. An aircraft left behind goes home by itself
+- Eggs: nothing is picked up in the air; walkers' eggs only after 25 m on foot since you got out; the 4 eggs above ramps never on foot
+- High up (`viewer.y`, `air.height`): `specks` in `lod.ts` leaves out what would be under about 7 pixels (557 → 386 draw calls at 190 m, 13.5 → 9.7 ms processor time per frame, about the same as driving), small things hide sooner, people are cleared above 45 m, shadows stand still above 70 m, no new parked cars above 12 m
+- On foot: falling more than 7 m opens a parachute (`walker.chute`); on every roof above 5 m the button offers one
+- Rooms: `info.fly` 1 to 4 (plane, helicopter, glider, parachute) next to `foot: true`, speed in the pose is negative. Older versions ignore `fly` and show a person hanging in the air
+- Saved: `flyBest`, `balloons`, `photos`, `cats`. Tests: `tests/flying.test.ts`, `flyPlaces.test.ts` (pilot in `tests/fly.ts`)
 
 ### Homes
 - 16 kinds of homes in `src/game/homes.ts` (only add at the end), chosen by the door's place (`homeAt`), same kind never within 40 m. Rooms: `LAYOUTS` in `interiors.ts`, shapes in `src/art/homeMeshes.ts`

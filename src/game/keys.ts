@@ -3,10 +3,11 @@
 // the others go by the letter that is printed on them.
 
 /** What you are doing: the same key may do something else in another situation. */
-export type Situation = 'car' | 'bike' | 'foot' | 'inside';
+export type Situation = 'car' | 'bike' | 'foot' | 'inside' | 'fly';
 export type KeyId =
   | 'gas' | 'brake' | 'left' | 'right' | 'handbrake' | 'bell' | 'jump' | 'sprint' | 'reset' | 'getOut' | 'use' | 'horn' | 'camera' | 'lookBack'
-  | 'map' | 'garage' | 'album' | 'jobs' | 'myCar' | 'throw' | 'talk' | 'pause' | 'music' | 'sfx' | 'help';
+  | 'map' | 'garage' | 'album' | 'jobs' | 'myCar' | 'throw' | 'talk' | 'pause' | 'music' | 'sfx' | 'help'
+  | 'flyAhead' | 'flyLow' | 'flySpace' | 'flyDown' | 'pie';
 
 export interface KeyInfo {
   id: KeyId;
@@ -21,10 +22,10 @@ export interface KeyInfo {
   nl: string;
   en: string;
 }
-const ALL: Situation[] = ['car', 'bike', 'foot', 'inside'], OUT: Situation[] = ['car', 'bike', 'foot'];
+const LAND: Situation[] = ['car', 'bike', 'foot', 'inside'], ALL: Situation[] = [...LAND, 'fly'], OUT: Situation[] = ['car', 'bike', 'foot', 'fly'];
 export const KEYS: KeyInfo[] = [
-  { id: 'gas', codes: ['ArrowUp', 'KeyW'], place: true, when: ALL, icon: '⬆️', nl: 'Vooruit', en: 'Forward' },
-  { id: 'brake', codes: ['ArrowDown', 'KeyS'], place: true, when: ALL, icon: '⬇️', nl: 'Remmen, achteruit', en: 'Brake, backwards' },
+  { id: 'gas', codes: ['ArrowUp', 'KeyW'], place: true, when: LAND, icon: '⬆️', nl: 'Vooruit', en: 'Forward' },
+  { id: 'brake', codes: ['ArrowDown', 'KeyS'], place: true, when: LAND, icon: '⬇️', nl: 'Remmen, achteruit', en: 'Brake, backwards' },
   { id: 'left', codes: ['ArrowLeft', 'KeyA'], place: true, when: ALL, icon: '⬅️', nl: 'Naar links', en: 'Left' },
   { id: 'right', codes: ['ArrowRight', 'KeyD'], place: true, when: ALL, icon: '➡️', nl: 'Naar rechts', en: 'Right' },
   { id: 'handbrake', codes: ['Space'], place: true, when: ['car'], icon: '🌀', nl: 'Handrem; in de lucht: salto', en: 'Handbrake; in the air: flips' },
@@ -32,7 +33,12 @@ export const KEYS: KeyInfo[] = [
   { id: 'jump', codes: ['Space'], place: true, when: ['foot'], icon: '🦘', nl: 'Springen', en: 'Jump' },
   { id: 'sprint', codes: ['ShiftLeft', 'ShiftRight'], place: true, when: ['bike', 'foot'], icon: '💨', nl: 'Rennen, sprinten', en: 'Run, sprint' },
   { id: 'getOut', codes: ['KeyE'], when: ['car', 'bike'], icon: '🚶', nl: 'Uitstappen, afstappen', en: 'Get out, get off' },
-  { id: 'use', codes: ['KeyE'], when: ['foot', 'inside'], icon: '👆', nl: 'De knop onderin: instappen, naar binnen…', en: 'The button below: get in, go inside…' },
+  { id: 'use', codes: ['KeyE'], when: ['foot', 'inside', 'fly'], icon: '👆', nl: 'De knop onderin: instappen, naar binnen…', en: 'The button below: get in, go inside…' },
+  { id: 'flyAhead', codes: ['ArrowUp', 'KeyW'], place: true, when: ['fly'], icon: '🛫', nl: 'Vliegtuig: gas en omhoog. Helikopter: vooruit', en: 'Plane: go and climb. Helicopter: forward' },
+  { id: 'flyLow', codes: ['ArrowDown', 'KeyS'], place: true, when: ['fly'], icon: '🛬', nl: 'Vliegtuig: omlaag en landen. Helikopter: achteruit', en: 'Plane: down and land. Helicopter: backwards' },
+  { id: 'flySpace', codes: ['Space'], place: true, when: ['fly'], icon: '🌀', nl: 'Helikopter: omhoog. Vliegtuig: een looping!', en: 'Helicopter: up. Plane: a loop!' },
+  { id: 'flyDown', codes: ['ShiftLeft', 'ShiftRight', 'KeyX'], place: true, when: ['fly'], icon: '⏬', nl: 'Helikopter: omlaag', en: 'Helicopter: down' },
+  { id: 'pie', codes: ['KeyF'], when: ['fly'], icon: '🥧', nl: 'Een taart laten vallen', en: 'Drop a pie' },
   { id: 'reset', codes: ['KeyR'], when: ALL, icon: '🔄', nl: 'Auto rechtzetten, terug in je auto', en: 'Turn the car upright, back into your car' },
   { id: 'horn', codes: ['KeyH'], when: OUT, icon: '📯', nl: 'Toeteren! Pas op, daar kom ik', en: 'Honk! Here I come' },
   { id: 'camera', codes: ['KeyC'], when: OUT, icon: '🎥', nl: 'Andere camera', en: 'Other camera' },

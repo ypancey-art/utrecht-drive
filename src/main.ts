@@ -37,7 +37,7 @@ import { buildMapMeshes, bridgeSegments } from './art/mapMeshes';
 import { buildTrees, buildLamps, buildGreenery } from './art/sceneryMeshes';
 import { shadowMaterials } from './art/shadowMaterials';
 import { buildCarModel, loadCarAssets, disposeCarModel, type CarModel } from './art/carModels';
-import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW } from './art/lod';
+import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW, specks } from './art/lod';
 import { beam } from './art/markers';
 import { bakeShadows, buildSky, installToneCurve, look, SUN_DIR } from './art/look';
 import { t, getLang, setLang, onLangChange, gradeName } from './i18n';
@@ -57,6 +57,9 @@ import { pieFight } from './ui/pieFight';
 import { SUPER, playFun } from './ui/playFun';
 import { indoors } from './ui/indoors';
 import { partyGames } from './ui/partyGames';
+import { flying, CRAFT_ICON, RING_MEDALS, ringMedal } from './ui/flying';
+import { CRAFTS, type Craft } from './game/flight';
+import { BALLOONS, COURSES, PHOTOS, TARGETS } from './game/flyPlaces';
 import type { Msg } from './game/party';
 import { Walker } from './game/walker';
 import { Doorways, SHOPS } from './game/interiors';
@@ -68,7 +71,7 @@ import { Cycling } from './game/cycling';
 import { EYE } from './game/walker';
 import { activities, type Loan } from './ui/activities';
 import { JOB_KINDS, JOB_ICONS, type JobKind } from './game/jobs';
-import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching } from './game/eggs';
+import { EGGS, FLIP_METRES, HATCH_METRES, addMetres, collect, hatching, touches } from './game/eggs';
 import { buildEggs, makeRider } from './art/eggMeshes';
 import { Minimap } from './ui/minimap';
 import { Room, type PlayerInfo, type MyInfo } from './net/room';
@@ -283,9 +286,10 @@ async function start() {
     /* storage unavailable */
   }
   let foot: ReturnType<typeof onFoot> | null = null;
+  let air: ReturnType<typeof flying> | null = null;
   const myInfo = (): MyInfo => {
     // On foot: newer games draw a person, older ones show a scooter.
-    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true, wear: wearCode(progress.wear), who: characterCode(progress.who) };
+    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true, fly: air?.code || undefined, wear: wearCode(progress.wear), who: characterCode(progress.who) };
     // On a bicycle: older games show a scooter.
     if (loan?.id === 'bicycle') return { nick, car: 'scooter', paint: loan.paint, bike: true, wear: wearCode(progress.wear), who: characterCode(progress.who) };
     const spec = carById(progress.carId);
@@ -597,7 +601,7 @@ async function start() {
   const stalls = [map.stations[0]?.p ?? [0, 0], [-258, 290] as [number, number], [-4, 248] as [number, number]].map(stallAt);
   party = pieFight({
     scene, world, people, progress, save,
-    walker: () => foot!.walker,
+    walker: () => (air?.busy ? null : foot!.walker),
     heroEmote: (name) => foot!.hero?.emote(name, name === 'throw' ? 0.5 : 2),
     stalls,
     free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing() && !talk!.busy,
@@ -674,8 +678,33 @@ async function start() {
     ];
   };
   /** A favour or a pie fight is going on: nothing else is offered meanwhile. */
-  const occupied = () => talk!.busy || party!.busy || !!games?.busy;
+  const helping = () => talk!.busy || party!.busy || !!games?.busy;
+  const occupied = () => helping() || !!air?.busy;
   foot.provide((w) => talk!.option(w));
+  // --- Flying (ui/flying.ts) ---
+  const picture = document.createElement('canvas');
+  picture.width = 480;
+  picture.height = 360;
+  air = flying({
+    scene, world, paths: walkGraph, roads: graph, water, progress, save, foot,
+    allowed: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing() && !helping(),
+    reward: (pts) => stunt('stuntSmash', pts),
+    bang: (x, y, z) => {
+      sound.crash(0.8);
+      crashFx.burst(x, z, 0.8, y);
+      shake = Math.max(shake, 0.5);
+    },
+    changed: () => room?.setInfo(myInfo()),
+    snap: () => {
+      renderer.render(scene, camera);
+      const w = canvas.width, h = canvas.height, cut = Math.min(w, (h * 4) / 3), high = (cut * 3) / 4;
+      picture.getContext('2d')!.drawImage(canvas, (w - cut) / 2, (h - high) / 2, cut, high, 0, 0, 480, 360);
+      return picture.toDataURL('image/jpeg', 0.85);
+    },
+  });
+  for (const [x, z, icon] of air.spots) minimap.addSpot(x, z, icon);
+  warmUp(...air.warmUp());
+  const sieve = specks(scene, camera);
   /** Before a race or a chase: not on a bicycle. */
   const offBicycle = () => {
     house!.leave();
@@ -839,6 +868,8 @@ async function start() {
     const lang = getLang(), shops = SHOPS.map((_, i) => shopIcon(i));
     const nameOf = (icon: string) => {
       const job = JOB_KINDS.find((k) => JOB_ICONS[k] === icon), shop = shops.indexOf(icon);
+      const craft = CRAFTS.find((c) => CRAFT_ICON[c] === icon);
+      if (craft) return t(({ plane: 'mapPlane', heli: 'mapHeli', glider: 'mapGlider' } as const)[craft]);
       return shop >= 0 ? SHOPS[shop].name : job ? t(`job_${job}`) : icon === '🏁' ? t('mapRace') : icon === '🏥' ? t('mapHospital') : t('getaway');
     };
     const places: Place[] = [
@@ -850,7 +881,7 @@ async function start() {
     ];
     pointTo(await openMap(minimap.bg, places, whereAmI(), guide?.where ?? null));
   };
-  type Choice = 'play' | 'mine' | 'room' | 'settings' | 'garage' | 'album' | 'who' | 'grade' | 'earn' | 'build' | 'stop' | 'nofavour' | 'jobs' | 'getaway' | 'chase' | 'mycar' | 'game' | 'together' | 'map' | 'house' | 'shop' | 'keys' | 'music' | 'sfx';
+  type Choice = 'play' | 'mine' | 'room' | 'settings' | 'garage' | 'album' | 'who' | 'grade' | 'earn' | 'build' | 'stop' | 'nofavour' | 'jobs' | 'getaway' | 'chase' | 'mycar' | 'game' | 'together' | 'map' | 'house' | 'shop' | 'keys' | 'music' | 'sfx' | 'fly';
   /** The menu: groups of tiles. Everything is at most two taps away. */
   const pickFromMenu = async (): Promise<Choice | null> => {
     const purse = document.createElement('div');
@@ -858,7 +889,7 @@ async function start() {
     purse.textContent = `🪙 ${progress.coins}  ⚡ ${progress.points}`;
     for (;;) {
       const group = await tiles<Choice>(t('menu'), [
-        ...(jobs!.active ? [{ icon: '🛑', label: t('jobStop').slice(2), value: 'stop', color: 'berry' } as Tile<Choice>] : occupied() ? [{ icon: '🛑', label: t('favourStop').slice(2), value: 'nofavour', color: 'berry' } as Tile<Choice>] : []),
+        ...(jobs!.active ? [{ icon: '🛑', label: t('jobStop').slice(2), value: 'stop', color: 'berry' } as Tile<Choice>] : helping() ? [{ icon: '🛑', label: t('favourStop').slice(2), value: 'nofavour', color: 'berry' } as Tile<Choice>] : []),
         ...(foot!.walker || borrowed ? [{ icon: '🚗', label: t('myCar'), value: 'mycar', color: 'sky', key: 'myCar' } as Tile<Choice>] : []),
         { icon: '🎮', label: t('groupPlay'), value: 'play', color: 'sun' },
         { icon: '🗺️', label: t('map'), value: 'map', color: 'mint', key: 'map' },
@@ -871,6 +902,7 @@ async function start() {
       if (group === 'play')
         inside = await tiles<Choice>(`🎮 ${t('groupPlay')}`, [
           ...(jobs!.active ? [] : [{ icon: '🚕', label: t('jobs'), value: 'jobs', color: 'sun', key: 'jobs' }, { icon: '💰', label: t('getaway'), value: 'getaway', color: 'tang' }] as Tile<Choice>[]),
+          { icon: '✈️', label: t('fly'), value: 'fly', color: 'sky', note: `🎈 ${progress.balloons.length}/${BALLOONS.length}` },
           { icon: '🚪', label: t('visitHouse'), value: 'house', color: 'leaf' },
           { icon: '🛍️', label: t('toShop'), value: 'shop', color: 'berry' },
           { icon: '🧮', label: t('earnShort'), value: 'earn', color: 'mint' },
@@ -911,6 +943,17 @@ async function start() {
       if (!['album', 'grade', 'earn', 'who', 'keys'].includes(choice)) house!.leave();
       if (['mycar', 'garage', 'chase', 'jobs', 'getaway'].includes(choice)) games!.quit();
       if (choice === 'jobs' || choice === 'getaway') (talk!.cancel(), party!.stop()); // one thing at a time
+      if (choice === 'fly') {
+        const at = whereAmI(), names = { plane: 'flyPlane', heli: 'flyHeli', glider: 'flyGlider' } as const, colors = { plane: 'berry', heli: 'sun', glider: 'mint' };
+        const score = document.createElement('div');
+        score.className = 'purse';
+        score.textContent = `🎈 ${progress.balloons.length}/${BALLOONS.length}  📸 ${progress.photos.length}/${PHOTOS.length}  🐱 ${progress.cats}`;
+        const craft = await tiles<Craft>(`✈️ ${t('fly')}`, CRAFTS.map((c, i) => {
+          const [x, z] = air!.find(c, at.x, at.z);
+          return { icon: CRAFT_ICON[c], label: t(names[c]), value: c, color: colors[c], note: `${Math.round(Math.hypot(x - at.x, z - at.z))} m · ⭕ ${RING_MEDALS[ringMedal(c, progress.flyBest[i])] || `0/${COURSES[c].rings.length}`}` };
+        }), `◀ ${t('menuBack')}`, score);
+        if (craft) pointTo(air!.find(craft, at.x, at.z));
+      }
       if (choice === 'game') await games!.choose();
       if (choice === 'mycar') callCar();
       if (choice === 'chase' || choice === 'garage') foot!.stop();
@@ -1028,9 +1071,10 @@ async function start() {
   }
   let lookBack = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const situation = (): Situation => (house!.active ? 'inside' : foot!.walker ? 'foot' : onBicycle() ? 'bike' : 'car');
+  const situation = (): Situation => (house!.active ? 'inside' : air!.active ? 'fly' : foot!.walker ? 'foot' : onBicycle() ? 'bike' : 'car');
   const honk = () => {
     const at = whereAmI();
+    if (air!.active) return sound.horn();
     if (foot!.walker) (foot!.hero?.emote('wave', 1.2), sound.boing(1.6));
     else if (onBicycle()) sound.bell();
     else sound.horn();
@@ -1057,6 +1101,7 @@ async function start() {
       toast(t(`camera${view}` as 'camera0'), 1.2);
     },
     lookBack: () => (lookBack = true),
+    pie: () => air!.dropPie(),
     throw: () => !party!.busy && !party!.count && !games?.busy && greet(), // (with a pie: the pie fight listens itself)
     talk: () => {
       const o = talk!.option(foot!.walker!);
@@ -1191,9 +1236,9 @@ async function start() {
     if (!paused) {
       acc += dt;
       const controls = jobs!.controls(streetRace!.controls(skyRace.controls(input.read())));
-      const walking = !!foot!.walker;
+      const walking = !!foot!.walker, up = air!.active;
       throttleNow = walking || onBicycle() ? 0 : controls.throttle;
-      const threats = walking
+      const threats = walking && !up
         ? [...traffic.units.map((u) => u.car)].map((c) => {
             const p = c.body.translation(), v = c.body.linvel();
             return { x: p.x, z: p.z, vx: v.x, vz: v.z };
@@ -1206,13 +1251,14 @@ async function start() {
         if (car.sinking) car.updateSinking(world.timestep);
         else car.update(walking ? STOP : onBicycle() ? cycling.step(car, controls, foot!.shift, world.timestep, () => sound.bell()) : controls, world.timestep);
         foot!.step(world.timestep, controls, threats);
-        if (foot!.walker) funfair.step(world.timestep, foot!.walker, controls);
+        if (foot!.walker && !air!.busy) funfair.step(world.timestep, foot!.walker, controls);
         else funfair.reset();
+        air!.step(world.timestep);
         police.step(world.timestep, car);
         jobs!.step(world.timestep);
         // Traffic brakes for someone on foot as it does for a car.
         const w = foot!.walker;
-        const onFootCar = w ? [{ body: { translation: () => ({ x: w.x, y: w.y, z: w.z }) } } as unknown as Car] : [];
+        const onFootCar = w && w.y < 4 ? [{ body: { translation: () => ({ x: w.x, y: w.y, z: w.z }) } } as unknown as Car] : [];
         traffic.step(world.timestep, car, [...police.units.map((u) => u.car), ...jobs!.cars(), ...onFootCar]);
         remotes.step(world.timestep);
         world.step(events);
@@ -1221,7 +1267,14 @@ async function start() {
         if (!car.sinking) {
           if (!w) drive(Math.abs(car.speed) * world.timestep);
           const at = w ?? car.body.translation();
-          const egg = collect(progress, at, !!w || onBicycle());
+          // (Nothing is picked up from the air, and not straight after getting out of an aircraft.)
+          const near = up ? null : EGGS.find((e, i) => touches(e, at) && !progress.eggsFound.includes(i));
+          const no = w && near ? air!.eggOk(near) : null;
+          if (no && performance.now() - eggHint > 6000) {
+            eggHint = performance.now();
+            toast(t(no), 3);
+          }
+          const egg = near && !no ? collect(progress, at, !!w || onBicycle()) : null;
           if (!egg && !w && !onBicycle() && performance.now() - eggHint > 8000 && EGGS.some((e, i) => e.foot && !progress.eggsFound.includes(i) && Math.hypot(e.x - at.x, e.z - at.z) < 7)) {
             eggHint = performance.now();
             toast(t('eggFoot'), 3);
@@ -1340,7 +1393,7 @@ async function start() {
           recordEl.textContent = `🏁 ${kmh}`;
           stunts.recordDirty = true;
         }
-        showEggHud();
+        if (!up) showEggHud();
         if (hatching(progress) && Math.abs(car.speed) > 1) stunts.recordDirty = true; // save the hatching metres too
         if (stunts.recordDirty && now - stunts.lastSave > 2000) {
           stunts.recordDirty = false;
@@ -1349,7 +1402,9 @@ async function start() {
         }
       }
 
-      traffic.update(dt, car, [...police.units.map((u) => u.car), ...jobs!.cars()]);
+      // From the air you see the traffic below you, not the traffic round your car.
+      const flyer = up ? foot!.walker : null;
+      traffic.update(dt, flyer ? ({ body: { translation: () => flyer } } as unknown as Car) : car, [...police.units.map((u) => u.car), ...jobs!.cars()]);
       // Where the player is: in the car, or walking.
       const w = foot!.walker;
       const here = w ?? cp;
@@ -1357,9 +1412,10 @@ async function start() {
         const q = car.body.rotation();
         const heading = w ? w.heading : Math.atan2(2 * (q.x * q.z - q.w * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
         const bumping = w || onBicycle() || car.sinking || cp.y > 3 ? 0 : car.speed; // a bicycle hurts nobody
-        people.update(dt, here.x, here.z, bumping, heading, !!w);
+        if (air!.height < 45) people.update(dt, here.x, here.z, bumping, heading, !!w);
+        else if (people.list.length) people.clear(); // too small to see; they come back when you do
         trees.update(dt, here.x, here.z, bumping);
-        if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()], w ? house!.doors(here.x, here.z, 90) : [], w ? aroundYou(here.x, here.z) : []);
+        if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()], w && !up ? house!.doors(here.x, here.z, 90) : [], w && !up ? aroundYou(here.x, here.z) : []);
       }
 
       // Stunt spots, things to smash, city events (only when nothing else is going on).
@@ -1409,8 +1465,8 @@ async function start() {
       party!.update(dt);
       funfair.update(dt, w);
       games!.update(dt);
-      house!.outside(dt, here.x, here.z, !!w);
-      if (w && !progress.doorTip) {
+      house!.outside(dt, here.x, here.z, !!w && !up);
+      if (w && !up && !progress.doorTip) {
         progress.doorTip = true;
         save();
         toast(t('doorTip'), 5);
@@ -1430,7 +1486,8 @@ async function start() {
       // Out of the car only when standing still on the ground with nothing else going on.
       // Off a bicycle anywhere you have stopped; out of a car only on the ground with nothing else going on.
       const still = !busy && !car.sinking && car.grounded && Math.abs(car.speed) < 2;
-      foot!.frame(dt, here.x, here.z, still && (onBicycle() ? !racing() : free && !runner.active && !racing() && cp.y < 3.5) || (still && occupied() && !racing() && cp.y < 3.5));
+      foot!.frame(dt, here.x, here.z, still && (onBicycle() ? !racing() : free && !runner.active && !racing() && cp.y < 3.5) || (still && occupied() && !racing() && cp.y < 3.5), air!.height > 12);
+      air!.frame(dt, now / 1000, here.x, here.z);
       if (free && !w && !onBicycle() && !racing() && !runner.active && !busy && !car.sinking && cp.y < 3) { // not while up on a track or roof
         const m = runner.atStart(cp.x, cp.z);
         if (m) askMission(m);
@@ -1438,7 +1495,9 @@ async function start() {
     }
 
     // Sound: engine follows speed and throttle; the siren gets louder as police come closer.
-    sound.updateEngine(car.speed / car.stats.maxSpeed, throttleNow, !paused && !car.sinking && !foot!.walker);
+    const craft = air!.flight;
+    if (craft) sound.updateEngine(craft.craft === 'plane' ? 0.25 + craft.power * 0.5 + craft.vy * 0.012 : 0.1 + craft.power * 0.4, 0.2, !paused && craft.craft !== 'glider');
+    else sound.updateEngine(car.speed / car.stats.maxSpeed, throttleNow, !paused && !car.sinking && !foot!.walker);
     {
       const pp = car.body.translation();
       let nearest = Infinity;
@@ -1458,7 +1517,10 @@ async function start() {
     if (room) {
       const bp = car.body.translation(), bq = car.body.rotation();
       const w = foot!.walker;
-      if (w) room.setPose([w.x, w.y - EYE + 0.6, w.z, 0, Math.sin(-w.heading / 2), 0, Math.cos(-w.heading / 2), w.speed, 0]);
+      if (w && air!.active) { // (a speed below 0: older games show someone falling through the air instead of running)
+        const { q, power } = air!.pose();
+        room.setPose([w.x, w.y - EYE + 0.6, w.z, ...q, -Math.max(0.1, w.speed), power * 0.9]);
+      } else if (w) room.setPose([w.x, w.y - EYE + 0.6, w.z, 0, Math.sin(-w.heading / 2), 0, Math.cos(-w.heading / 2), w.speed, 0]);
       else room.setPose([bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w, car.sinking ? 0 : car.speed, car.fallen ? 0 : car.wheelState(0).steering]);
     }
     const walker = foot!.walker;
@@ -1474,15 +1536,18 @@ async function start() {
     camFwd.lerp(fwd, 1 - Math.exp(-dt * 5));
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
-    const far = view === 1 ? 1.6 : 1, bonnet = view === 2 && !walker && !skyRace.racing && !car.fallen, way = lookBack ? -1 : 1;
-    const camY = p.y + (walker ? 2.6 : 4) * far;
-    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, way * far * (walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9));
+    const far = view === 1 ? 1.6 : 1, up = air!.active ? (craft?.craft === 'glider' && craft.grounded ? 1 : craft ? (camera.aspect < 1 ? 2.8 : 2) : 1.6) : 0, bonnet = view === 2 && (!walker || (!!craft && !craft.trick)) && !skyRace.racing && !car.fallen, way = lookBack ? -1 : 1;
+    const camY = p.y + (up ? 1.6 + up * 1.4 : walker ? 2.6 : 4) * far;
+    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, way * far * (up ? -5.5 - up * 3.6 : walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9));
     camera.position.copy(camPos);
     viewer.x = p.x;
+    viewer.y = air!.height;
+    sieve(dt, air!.height > 15);
     viewer.z = p.z;
     // Keep the camera out of bridges, tunnels and walls: below any ceiling over the car, and in
     // front of anything solid between the car and the camera (only static things count).
-    if (bonnet) camera.position.set(p.x, p.y + (car.bike ? 1.25 : 0.95), p.z).addScaledVector(fwd, car.bike ? 0.45 : 0.75);
+    if (bonnet && craft) camera.position.set(p.x, p.y + 1.7, p.z).addScaledVector(fwd, 1.2);
+    else if (bonnet) camera.position.set(p.x, p.y + (car.bike ? 1.25 : 0.95), p.z).addScaledVector(fwd, car.bike ? 0.45 : 0.75);
     else {
       const head = { x: p.x, y: p.y + 1.2, z: p.z };
       const solid = (c: RAPIER.Collider) => c.shape.type !== RAPIER.ShapeType.Cylinder && !c.isSensor(); // not trees, lamp posts, track posts
@@ -1507,6 +1572,7 @@ async function start() {
       shake *= Math.exp(-dt * 5);
     }
     if (bonnet) lookAt.copy(camera.position).addScaledVector(fwd, 10 * way).setY(camera.position.y - 0.5);
+    else if (up) lookAt.set(p.x, p.y - 0.4 - Math.min(2.5, air!.height * 0.05), p.z).addScaledVector(fwd, 7 * way); // a bit down: there is the city
     else lookAt.set(p.x, p.y + 1, p.z).addScaledVector(fwd, 3 * way);
     // While you choose who you are, the city turns slowly round your car.
     if (document.body.classList.contains('starting') && !calm) {
@@ -1516,8 +1582,12 @@ async function start() {
     }
     camera.lookAt(lookAt);
     crashFx.update(dt, camera);
-    sun.position.set(p.x, 0, p.z).addScaledVector(SUN_DIR, 150);
-    sun.target.position.set(p.x, 0, p.z);
+    // High up the shadows round you are too small to see: they stay as they are, and cost nothing.
+    const shade = air!.height < 70;
+    if (shade) {
+      sun.position.set(p.x, 0, p.z).addScaledVector(SUN_DIR, 150);
+      sun.target.position.set(p.x, 0, p.z);
+    }
     markers.children.forEach((b) => (b.children[1].rotation.y += dt));
 
 
@@ -1538,9 +1608,11 @@ async function start() {
       guide = null; // arrived
       refreshMarkers();
     }
-    const hud = talk!.hud() ?? jobs!.hud();
+    const status = air!.status();
+    if (status && eggHud.textContent !== status) eggHud.textContent = status;
+    const hud = talk!.hud() ?? jobs!.hud() ?? air!.hud();
     // In a street race the arrows on the road show the way.
-    const tg = streetRace!.racing ? null : (runner.target ?? jobs!.target ?? talk!.target ?? guide?.where ?? life.target());
+    const tg = streetRace!.racing ? null : (runner.target ?? jobs!.target ?? talk!.target ?? air!.target() ?? guide?.where ?? life.target());
     missionEl.classList.toggle('hidden', !runner.active && !hud);
     missionTitleEl.classList.toggle('job', !!hud);
     if (hud) {
@@ -1566,9 +1638,9 @@ async function start() {
     }
 
     sky.update(camera, now / 1000);
-    decor.update(now / 1000, p.x, p.z);
+    decor.update(now / 1000, p.x, p.z, air!.height);
     frameNo++;
-    if (frameNo % 2 === 0 || firstFrame) renderer.shadowMap.needsUpdate = true;
+    if ((frameNo % 2 === 0 && shade) || firstFrame) renderer.shadowMap.needsUpdate = true;
     // Behind a screen the city stands still: a weaker computer draws it less often.
     if (!paused || !weak || frameNo % 4 === 0 || firstFrame) renderer.render(scene, camera);
     // Dynamic resolution: if frames are slow for a while, draw fewer pixels (and more again when fast).
@@ -1626,6 +1698,11 @@ async function start() {
       const p = people.placeAt('walker', w.x + Math.cos(w.heading) * 1.4, w.z + Math.sin(w.heading) * 1.4, w.heading + Math.PI);
       p.quest = true;
     }, 300);
+    if (qs.get('fly')) window.setTimeout(() => { // ?fly=plane|heli|glider: in the air at once; ?fly=tower: at the foot of the highest building
+      const what = qs.get('fly') as Craft;
+      if (CRAFTS.includes(what)) air!.test(what);
+      else foot!.spawn(-478, 0, 511, Math.PI);
+    }, 300);
     if (qs.has('pies')) window.setTimeout(() => (foot!.getOut(), party!.start(null)), 300); // ?pies: a pie fight at once
     if (qs.get('home')) window.setTimeout(() => (foot!.getOut(), house!.visit(Number(qs.get('home')) - 1)), 300); // ?home=1..16: inside that home
     if (qs.get('shop')) window.setTimeout(() => (foot!.getOut(), house!.visit(Number(qs.get('shop')) - 1, true)), 300); // ?shop=1..3
@@ -1649,7 +1726,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { decor, renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, talk, party, funfair, house, games, input: () => input };
+  (window as unknown as { game: unknown }).game = { decor, renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, air, talk, party, funfair, house, games, fly: { BALLOONS, COURSES, PHOTOS, TARGETS }, input: () => input };
 }
 
 start().catch((err) => {
