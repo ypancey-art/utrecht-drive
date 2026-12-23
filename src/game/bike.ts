@@ -271,7 +271,7 @@ export class BikeRide {
       push.y += G;
       const over = dot(push, u);
       // (Upside down in a loop: stay square on the track.)
-      want = u.y < 0.35 || over < 1 ? 0 : clamp(Math.atan2(dot(push, r), over), TRACK_LEAN);
+      want = u.y < 0.35 || over < 1 ? 0 : clamp(Math.atan2(dot(push, r), over), this.onTrack > 0 ? TRACK_LEAN : MAX_LEAN + 2 * DEG);
       want = want * (1 - this.foot) - 0.12 * this.foot;
     } else rate = input.steer ? 0.4 : 2; // in the air you straighten up, unless you keep steering
     this.lean += (want + this.wob.amp * Math.sin(this.wob.t * 15) - this.lean) * Math.min(1, dt * rate);
@@ -285,7 +285,7 @@ export class BikeRide {
     this.dive += (press * 5 * DEG - this.dive) * Math.min(1, dt * 10);
     // The line through the points where the tyres touch.
     const bottom = (i: number) => clamp((car.wheelState(i).y + car.wheelState(i + 1).y) / 2 - car.wheelR + this.rest, 0.3) - this.rest;
-    const s = Math.min(1, dt * (wheels ? 30 : 8));
+    const s = Math.min(1, dt * (wheels ? 48 : 8));
     this.front += (bottom(0) - this.front) * s;
     this.rear += (bottom(2) - this.rear) * s;
   }
@@ -348,6 +348,7 @@ export class BikeRide {
       this.lean = 0;
       this.foot = 1;
       this.calm = 1;
+      this.car.vehicle.updateVehicle(dt); // (it still remembers the speed of before the fall)
     }
   }
 

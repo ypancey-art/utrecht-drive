@@ -177,7 +177,12 @@ export class Car {
   sinking = 0; // seconds since the car hit the water (0 = not sinking)
   private sinkVel = { x: 0, z: 0 };
   startSinking() {
-    this.ride?.reset(); // splash: the water takes over
+    if (this.ride) {
+      // Splash: the water takes over. Lying down or not, a bike goes under sitting up.
+      const q = this.body.rotation(), yaw = Math.atan2(2 * (q.w * q.y - q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
+      this.ride.reset();
+      if (this.flipped) this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
+    }
     const v = this.body.linvel();
     this.sinkVel = { x: v.x * 0.5, z: v.z * 0.5 };
     this.sinking = 0.0001;

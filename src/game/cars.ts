@@ -85,14 +85,14 @@ export const CARS: CarSpec[] = [
   {
     id: 'scooter', name: 'Scooter', model: '', bike: 'scooter', price: 150,
     colors: [0x35b8c9, 0xf2efe6, 0xd8413a, 0xf2c14e, 0x1e1f22],
-    stats: { mass: 1100, engineForce: 3300, brakeForce: 88, maxSpeed: 29, maxSteer: 0.68, grip: 3.3 },
+    stats: { mass: 1100, engineForce: 3300, brakeForce: 50, maxSpeed: 29, maxSteer: 0.68, grip: 3.3 },
     armour: 1.3,
     dims: { length: 2.1, width: 0.7, height: 1.8, wheelR: 0.33, wheelbase: 2.1, track: 0.08, bike: 'scooter' },
   },
   {
     id: 'motorbike', name: 'Motor', model: '', bike: 'sport', price: 700,
     colors: [0xd8231f, 0x1d5fd1, 0x35d07f, 0xff7a1a, 0x1b1c1f],
-    stats: { mass: 1100, engineForce: 3960, brakeForce: 121, maxSpeed: 44, maxSteer: 0.55, grip: 3.8 },
+    stats: { mass: 1100, engineForce: 3960, brakeForce: 56, maxSpeed: 44, maxSteer: 0.55, grip: 3.8 },
     armour: 1.5,
     dims: { length: 2.1, width: 0.7, height: 1.75, wheelR: 0.33, wheelbase: 2.1, track: 0.08, bike: 'sport' },
   },
@@ -141,7 +141,7 @@ export const POLICE: CarSpec = {
 export const BICYCLE: CarSpec = {
   id: 'bicycle', name: 'Fiets', model: '', bike: 'city', price: 0,
   colors: [0x1e1f22, 0xd8413a, 0x2f7fd8, 0x43a75b, 0xf2efe6, 0xf2c14e],
-  stats: { mass: 1100, engineForce: 2500, brakeForce: 110, maxSpeed: 10.5, maxSteer: 0.75, grip: 3.3 },
+  stats: { mass: 1100, engineForce: 2500, brakeForce: 42, maxSpeed: 10.5, maxSteer: 0.75, grip: 3.3 },
   armour: 1,
   dims: { length: 1.6, width: 0.6, height: 1.8, wheelR: 0.34, wheelbase: 1.4, track: 0.08, bike: 'city' },
 };
