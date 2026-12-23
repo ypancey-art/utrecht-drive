@@ -268,7 +268,7 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
     },
     /** What the button says now (for tests). */
     get label() {
-      return btn.textContent ?? '';
+      return btn.classList.contains('hidden') ? '' : btn.textContent ?? '';
     },
     /** Where the parked cars stand now. */
     bays: () => [...parked.keys()],

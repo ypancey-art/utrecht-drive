@@ -4,7 +4,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { RoadGraph } from './roadGraph';
 import { MAP_HALF_SIZE } from './mapData';
-import { groundAt, type Craft, type Lift } from './flight';
+import { FIXED, groundAt, type Craft, type Lift } from './flight';
 import { Walker } from './walker';
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -111,17 +111,26 @@ export const KEEP_CLEAR: [number, number, number][] = [
 ];
 
 type Wet = { contains(x: number, z: number): boolean };
-/** Finds the place to come down near (x, z): on a path that is connected to the whole city, dry, with
+/** Finds the place to come down near (x, z): on a footpath from which you can walk to the streets, dry, with
  *  room to stand and nothing overhead. Always finds one. */
-export function safeLanding(world: RAPIER.World, paths: RoadGraph, water: Wet) {
+export function safeLanding(world: RAPIER.World, paths: RoadGraph, roads: RoadGraph, water: Wet) {
   const size = new Map<number, number>();
-  paths.pts.forEach((_, i) => size.set(paths.piece(i), (size.get(paths.piece(i)) ?? 0) + 1));
+  roads.pts.forEach((_, i) => size.set(roads.piece(i), (size.get(roads.piece(i)) ?? 0) + 1));
   const main = [...size].sort((a, b) => b[1] - a[1])[0][0];
+  /** Straight across to a street of the big network: no wall and no water in between. */
+  const street = (x: number, z: number) => {
+    const i = roads.nearest(x, z);
+    if (i < 0 || roads.piece(i) !== main) return false;
+    const dx = roads.pts[i][0] - x, dz = roads.pts[i][1] - z, d = Math.hypot(dx, dz);
+    if (d > 45) return false;
+    for (let k = 1; k < d; k++) if (water.contains(x + (dx * k) / d, z + (dz * k) / d)) return false;
+    return d < 0.5 || [0.5, 1.4].every((y) => !world.castRay(new RAPIER.Ray({ x, y, z }, { x: dx / d, y: 0, z: dz / d }), d, true, FIXED));
+  };
   const good = (i: number) => {
     const [x, z] = paths.pts[i], E = MAP_HALF_SIZE - 20;
-    if (paths.piece(i) !== main || Math.abs(x) > E || Math.abs(z) > E) return false;
+    if (Math.abs(x) > E || Math.abs(z) > E) return false;
     for (const [a, b] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]]) if (water.contains(x + a, z + b) || groundAt(world, x + a, z + b, 260).y > 0.25) return false;
-    return Walker.fits(world, x, 0, z);
+    return Walker.fits(world, x, 0, z) && street(x, z);
   };
   return (x: number, z: number): { x: number; y: number; z: number } => {
     const list = paths.pts.map((p, i) => [Math.hypot(p[0] - x, p[1] - z), i]).sort((a, b) => a[0] - b[0]);

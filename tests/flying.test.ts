@@ -1,5 +1,6 @@
 // Flying the real aircraft in the real city: taking off, landing, bumping, crashing, the edge.
 import { test } from 'node:test';
+import { clean } from '../src/game/progress';
 import assert from 'node:assert/strict';
 import { gameWorld } from './world';
 import { aim, fly, idle, make } from './fly';
@@ -118,9 +119,10 @@ test('flying head-on into the high building is a crash for each of them; along t
 test('the parachute: from anywhere, over everything, to a dry spot on the paths with room to stand', async () => {
   const w = await gameWorld();
   const paths = new RoadGraph(w.map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind));
-  const safe = safeLanding(w.world, paths, w.water);
-  const main = paths.piece(paths.nearest(safe(0, 0).x, safe(0, 0).z));
-  let worst = 0;
+  const roads = new RoadGraph(w.map), safe = safeLanding(w.world, paths, roads, w.water), size = new Map<number, number>();
+  roads.pts.forEach((_, i) => size.set(roads.piece(i), (size.get(roads.piece(i)) ?? 0) + 1));
+  const main = [...size].sort((a, b) => b[1] - a[1])[0][0];
+  let worst = 0, far = 0;
   for (let x = -730; x <= 730; x += 146)
     for (let z = -730; z <= 730; z += 146) {
       const y = groundAt(w.world, x, z, 250).y + 2, to = safe(x, z), p = new Parachute(w.world, x, y, z, to);
@@ -129,9 +131,11 @@ test('the parachute: from anywhere, over everything, to a dry spot on the paths 
       worst = Math.max(worst, k / 60);
       assert.ok(p.done && Math.hypot(p.x - to.x, p.z - to.z) < 1, `never landed from ${x},${z}`);
       assert.ok(!w.water.contains(p.x, p.z) && Walker.fits(w.world, p.x, 0, p.z), `${p.x},${p.z}`);
-      assert.equal(paths.piece(paths.nearest(p.x, p.z)), main);
+      assert.equal(roads.piece(roads.nearest(p.x, p.z)), main);
+      far = Math.max(far, Math.hypot(p.x - x, p.z - z));
     }
   assert.ok(worst < 26, `${worst} s in the air`);
+  assert.ok(far < 220, `${far} m away`);
 });
 
 test('on foot: a fall from a high roof opens a parachute, a hop off a wall does not', async () => {
@@ -173,4 +177,13 @@ test('every ring course can be flown, for gold by a good pilot', async () => {
     assert.ok(t - t0 > medals[0] * 0.6, `${craft}: gold is far too easy (${(t - t0).toFixed(1)} s)`);
     console.log(craft, (t - t0).toFixed(1));
   }
+});
+
+test('saves: old and damaged ones keep working, new ones keep what you did in the air', () => {
+  const old = clean({ coins: 12, eggsFound: [1, 2] });
+  assert.deepEqual([old.coins, old.eggsFound, old.flyBest, old.balloons, old.photos, old.cats], [12, [1, 2], [0, 0, 0], [], [], 0]);
+  const bad = clean({ flyBest: [80, 'x', -4, 9], balloons: [0, 0, 3, 99, 1.5, 'a'], photos: ['duck', 'duck', 'moon', 4], cats: 'many' });
+  assert.deepEqual([bad.flyBest, bad.balloons, bad.photos, bad.cats], [[80, 0, 0], [0, 3], ['duck'], 0]);
+  const good = { ...clean({}), flyBest: [70, 40.2, 50], balloons: [1, 2], photos: ['tower'], cats: 3 };
+  assert.deepEqual(clean(JSON.parse(JSON.stringify(good))), good);
 });

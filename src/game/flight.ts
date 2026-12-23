@@ -24,7 +24,7 @@ export type FlyEvent = 'takeoff' | 'land' | 'bump' | 'crash' | 'edge' | 'ceiling
 export type Lift = (x: number, y: number, z: number) => number;
 export interface Ground { y: number; ny: number }
 
-const FIXED = RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+export const FIXED = RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
 const STILL = { x: 0, y: 0, z: 0, w: 1 };
 const { abs, sin, cos, hypot, min, max, exp, PI } = Math;
 const clamp = (v: number, a: number, b: number) => max(a, min(b, v));

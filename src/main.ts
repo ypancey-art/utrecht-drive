@@ -59,7 +59,7 @@ import { indoors } from './ui/indoors';
 import { partyGames } from './ui/partyGames';
 import { flying, CRAFT_ICON, RING_MEDALS, ringMedal } from './ui/flying';
 import { CRAFTS, type Craft } from './game/flight';
-import { BALLOONS, COURSES, PHOTOS } from './game/flyPlaces';
+import { BALLOONS, COURSES, PHOTOS, TARGETS } from './game/flyPlaces';
 import type { Msg } from './game/party';
 import { Walker } from './game/walker';
 import { Doorways, SHOPS } from './game/interiors';
@@ -686,7 +686,7 @@ async function start() {
   picture.width = 480;
   picture.height = 360;
   air = flying({
-    scene, world, paths: walkGraph, water, progress, save, foot,
+    scene, world, paths: walkGraph, roads: graph, water, progress, save, foot,
     allowed: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing() && !helping(),
     reward: (pts) => stunt('stuntSmash', pts),
     bang: (x, y, z) => {
@@ -1724,7 +1724,7 @@ async function start() {
   }
 
   // Handy for debugging in the browser console.
-  (window as unknown as { game: unknown }).game = { decor, renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, air, talk, party, funfair, house, games, input: () => input };
+  (window as unknown as { game: unknown }).game = { decor, renderer, people, car: () => car, world, map, scene, camera, police, runner, progress, traffic, addBuilt, minimap, remotes, room: () => room, jobs, streetRace, life, foot, air, talk, party, funfair, house, games, fly: { BALLOONS, COURSES, PHOTOS, TARGETS }, input: () => input };
 }
 
 start().catch((err) => {

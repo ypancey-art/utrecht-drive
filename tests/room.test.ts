@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Broker } from './broker';
+import { CEILING, HARD_EDGE, PLANE } from '../src/game/flight';
 import { Room, type RoomEvents, type MyInfo } from '../src/net/room';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -40,6 +41,31 @@ test('a room: two players see each other, news arrives in order, and a goodbye i
   host.leave();
   await sleep(20);
   assert.equal(broker.retained.size, 0, 'nothing stays behind on the relay');
+});
+
+test('a room: others hear that you fly, a made-up aircraft is dropped, and every flight fits the rules for places', async () => {
+  const broker = new Broker();
+  g.WebSocket = broker.socket();
+  const a = listener(), b = listener();
+  const seen: number[][] = [];
+  a.on.pose = (_, p) => seen.push(p as unknown as number[]);
+  const host = await Room.create(info(), a.on), guest = await Room.join(host.code, info(), b.on);
+  await sleep(50);
+  const me = () => host.players.get(guest.myId)!;
+  guest.setInfo({ ...info('scooter'), foot: true, fly: 2 });
+  await sleep(700);
+  assert.deepEqual([me().foot, me().fly], [true, 2]);
+  guest.setInfo({ ...info('scooter'), foot: true, fly: 9 });
+  await sleep(700);
+  assert.deepEqual([me().foot, me().fly], [true, undefined]);
+  // The furthest, highest and fastest an aircraft can be.
+  const pose = [HARD_EDGE, CEILING + 6, -HARD_EDGE, 0, 0, 0, 1, -PLANE.turbo, 0.9] as unknown as Parameters<Room['setPose']>[0];
+  guest.setPose(pose);
+  await sleep(300);
+  assert.ok(seen.length > 0, 'the others do not get the pose of an aircraft');
+  guest.leave();
+  host.leave();
+  await sleep(20);
 });
 
 test('a room: someone who keeps sending news or stunts is slowed down', async () => {

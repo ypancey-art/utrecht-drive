@@ -39,6 +39,7 @@ interface Deps {
   scene: THREE.Scene;
   world: RAPIER.World;
   paths: RoadGraph;
+  roads: RoadGraph;
   water: { contains(x: number, z: number): boolean };
   progress: Progress;
   save: () => void;
@@ -58,7 +59,7 @@ interface Parked { home: Home; model: AircraftModel; body: RAPIER.RigidBody | nu
 export function flying(d: Deps) {
   const { scene, world, progress, foot } = d;
   const touch = () => document.body.classList.contains('touch-device');
-  const safe = safeLanding(world, d.paths, d.water);
+  const safe = safeLanding(world, d.paths, d.roads, d.water);
   const places = buildFlyPlaces();
   scene.add(places.group);
   // The hut and the lift are solid.
@@ -118,10 +119,10 @@ export function flying(d: Deps) {
     again = null;
     take(p);
     const f = new Flight(world, p.home.craft, p.x, p.y, p.z, p.heading, lift);
-    f.y = groundAt(world, f.x, f.z, f.y + 1).y;
     me = { p, f };
     told.warm = 0;
     out = false;
+    wait = 2; // the parked one is only out of the way after a step of the physics
     foot.play(fly, context, p.home.craft === 'glider' ? null : 'sit');
     begin();
     d.changed();
@@ -185,6 +186,7 @@ export function flying(d: Deps) {
       }
     return [f.x, f.y + 0.05, f.z];
   }
+  let wait = 0;
   let out = false; // got out this step: the script ends
   function getOut() {
     const { f, p } = me!, w = foot.walker!;
@@ -202,6 +204,7 @@ export function flying(d: Deps) {
   function fly(dt: number, w: Walker, input: DriveInput): boolean {
     if (out) return (out = false);
     if (!me) return false;
+    if (wait-- > 0) return true;
     const { f } = me;
     for (const e of f.step(dt, input)) {
       if (e === 'crash') {
@@ -291,7 +294,7 @@ export function flying(d: Deps) {
   }
   function climb(up: boolean) {
     const { ladder: L, roof } = TOWER;
-    let y = up ? 0 : roof, metres = 0;
+    let y = up ? 0 : roof - 0.8, metres = 0;
     climbing = true;
     sliding = false;
     if (up) toast(t('flyHowClimb'), 5);
@@ -467,7 +470,7 @@ export function flying(d: Deps) {
     if (!me || me.f.grounded || pieWait > 0 || isOpen()) return;
     const p = pies.reduce((a, b) => (b.t > a.t ? b : a)), { f } = me;
     pieWait = 0.7;
-    const k = f.craft === 'heli' ? 1 : 0.8; // (a bit easier from something fast)
+    const k = 0.15; // (almost straight down onto the dark spot: easier to aim than the real thing)
     Object.assign(p, { x: f.x, y: f.y - 0.6, z: f.z, vx: Math.cos(f.heading) * f.speed * k, vy: Math.min(0, f.vy) - 2, vz: Math.sin(f.heading) * f.speed * k, t: 0, down: false });
     p.mesh.geometry = pieShape;
     p.mesh.rotation.set(0, 0, 0);

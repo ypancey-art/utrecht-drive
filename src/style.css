@@ -209,7 +209,7 @@ body.flying-heli .pad .trick { background: rgba(47, 111, 200, 0.8); }
 #pie-btn { position: fixed; right: 16px; bottom: 60px; z-index: 4; width: 72px; height: 72px; border-radius: 50%; font-size: 34px; cursor: pointer; touch-action: none; }
 .touch-device #pie-btn { bottom: 124px; }
 #pie-btn.hidden { display: none; }
-#polaroid { position: fixed; left: 50%; top: 24%; z-index: 5; width: min(300px, 62vw); transform: translateX(-50%) rotate(-5deg); pointer-events: none; }
+#polaroid { position: fixed; right: 18px; top: 84px; z-index: 5; width: min(230px, 40vw); transform: rotate(4deg); pointer-events: none; }
 #polaroid img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
 #polaroid.hidden { display: none; }
 #fly-flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4; }
