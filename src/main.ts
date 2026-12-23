@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadMap, nearestRoad } from './game/mapData';
 import { buildMapPhysics, addHedgePhysics, addRampPhysics, addLoopPhysics, addTrackPhysics } from './game/mapPhysics';
 import { buildLoops, buildTrack } from './art/loopMeshes';
@@ -33,7 +31,7 @@ import { buildTrees, buildLamps, buildGreenery } from './art/sceneryMeshes';
 import { buildCarModel, loadCarAssets, disposeCarModel, type CarModel } from './art/carModels';
 import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW } from './art/lod';
 import { beam } from './art/markers';
-import { palette } from './art/palette';
+import { bakeShadows, buildSky, installToneCurve, look, SUN_DIR } from './art/look';
 import { t, getLang, setLang, onLangChange } from './i18n';
 import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
 import { openGarage } from './ui/garage';
@@ -145,18 +143,14 @@ async function start() {
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  installToneCurve();
+  renderer.toneMapping = THREE.CustomToneMapping;
+  renderer.toneMappingExposure = look.exposure;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(palette.sky, 180, 700);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 760); // nothing beyond the fog is drawn
-  // Soft studio reflections for the cars' paint and glass.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.6;
-  scene.add(new THREE.HemisphereLight(0xdfefff, 0x9a9f80, 2.4));
-  const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+  const sky = buildSky(scene, renderer);
+  const { sun } = sky;
   sun.castShadow = true;
   // Weaker machines (phones, 2-4 core laptops) get a smaller shadow map.
   const weak = isTouch || (navigator.hardwareConcurrency ?? 8) <= 4;
@@ -165,19 +159,6 @@ async function start() {
   renderer.shadowMap.autoUpdate = false;
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 300 });
   scene.add(sun, sun.target);
-  const SUN_DIR = new THREE.Vector3(0.45, 0.75, 0.35).normalize();
-
-  // Sky dome with the sun in the same direction as the shadow light.
-  const sky = new Sky();
-  sky.scale.setScalar(700); // follows the camera (see the frame loop), so it stays inside the far plane
-  sky.renderOrder = -100; // draw first: the flat ground layers paint over it
-  const u = sky.material.uniforms;
-  u.turbidity.value = 4;
-  u.rayleigh.value = 1.2;
-  u.mieCoefficient.value = 0.004;
-  u.mieDirectionalG.value = 0.8;
-  u.sunPosition.value.copy(SUN_DIR);
-  scene.add(sky);
 
   const dyke = buildDyke(map); // first: opens the road tunnels under the railway
   mark('dyke');
@@ -196,7 +177,9 @@ async function start() {
   mark('playgrounds');
   const decks = bridgeSegments(map, water, scenery.grid); // once: used for the meshes and the physics
   mark('bridge segments');
-  statics.add(buildMapMeshes(map, scenery.grid, water, dyke, decks));
+  const mask = bakeShadows(map, scenery.trees, 2048);
+  mark('city shadows');
+  statics.add(buildMapMeshes(map, scenery.grid, water, dyke, decks, mask));
   mark('map meshes');
   const trees = buildTrees(scenery.trees);
   statics.add(trees, buildLamps(scenery.lamps));
@@ -1286,7 +1269,6 @@ async function start() {
     crashFx.update(dt, camera);
     sun.position.set(p.x, 0, p.z).addScaledVector(SUN_DIR, 150);
     sun.target.position.set(p.x, 0, p.z);
-    sky.position.copy(camera.position);
     markers.children.forEach((b) => (b.children[1].rotation.y += dt));
 
 
@@ -1334,7 +1316,7 @@ async function start() {
       arrowDistEl.textContent = `${Math.round(Math.hypot(vx, vz))} m`;
     }
 
-    sky.position.copy(camera.position);
+    sky.update(camera, now / 1000);
     frameNo++;
     if (frameNo % 2 === 0 || firstFrame) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);

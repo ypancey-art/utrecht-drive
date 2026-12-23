@@ -1,292 +1,11 @@
+// Façade styles by building era, matching what Utrecht Noord looks like: pre-war brick
+// (Zuilen/Tuindorp), 1960s-70s gallery flats and houses (Overvecht), 1980s brick and modern
+// buildings. The shapes are the real ones; the colours start from the real hue and go a lot brighter.
 import * as THREE from 'three';
 import type { Building, Pt } from '../game/mapData';
+import { noiseTexture } from './look';
 
-// Façade styles by building era, matching what Utrecht Noord looks like:
-// pre-war brick (Zuilen/Tuindorp), 1960s-70s gallery flats and houses (Overvecht),
-// 1980s brown brick, and modern buildings.
-interface Style {
-  bay: number; // metres per window column
-  floor: number; // metres per storey
-  walls: number[]; // wall tints (multiply the white parts of the texture)
-  roofs: number[]; // pitched roof colours
-  draw: (g: CanvasRenderingContext2D) => void; // one bay x one floor, 128 x 128, top = top of floor
-  plain?: string; // colour of plain wall parts (sheds, gables) when it is baked into the texture
-}
-
-const glass = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, frame = '#f4f4f0') => {
-  g.fillStyle = frame;
-  g.fillRect(x - 4, y - 4, w + 8, h + 8);
-  g.fillStyle = '#34414f';
-  g.fillRect(x, y, w, h);
-  g.fillStyle = '#5f7488';
-  g.fillRect(x, y, w, h * 0.22); // sky reflection
-};
-const bricks = (g: CanvasRenderingContext2D) => {
-  g.fillStyle = 'rgba(0,0,0,0.06)';
-  for (let y = 6; y < 128; y += 8) g.fillRect(0, y, 128, 1);
-};
-
-/** Gallery/balcony flat: infill panel colour + railing colour. */
-function flatFacade(g: CanvasRenderingContext2D, infill: string, railing: string) {
-  g.fillStyle = infill;
-  g.fillRect(0, 0, 128, 92);
-  glass(g, 10, 22, 50, 44, '#e9e6df');
-  glass(g, 70, 22, 48, 44, '#e9e6df');
-  g.fillStyle = '#f2f0ea';
-  g.fillRect(0, 92, 128, 36); // concrete balcony band
-  g.fillStyle = railing;
-  g.fillRect(0, 86, 128, 4);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.fillRect(0, 90, 128, 2);
-}
-
-const STYLES: Record<string, Style> = {
-  prewar: {
-    bay: 2.6, floor: 3.2,
-    walls: [0x7d6a58, 0x8a7560, 0x6f6150, 0x86705c, 0x9a6a50],
-    roofs: [0x8e4430, 0x9b4a32, 0x4a3a35],
-    draw: (g) => {
-      bricks(g);
-      glass(g, 44, 26, 40, 74);
-      g.fillStyle = '#f4f4f0';
-      g.fillRect(44, 46, 40, 4); // transom
-      g.fillRect(62, 50, 4, 50); // mullion
-    },
-  },
-  flat: {
-    // White concrete balcony band, dark brown infill panels, red railing (like the Rode Flat).
-    bay: 3.6, floor: 2.8,
-    walls: [0xffffff, 0xf3f1ec],
-    roofs: [0x6f6f72],
-    draw: (g) => flatFacade(g, '#5b4a46', '#b23a2e'),
-  },
-  flatBlue: {
-    bay: 3.6, floor: 2.8,
-    walls: [0xffffff, 0xeef0f2],
-    roofs: [0x6f6f72],
-    draw: (g) => flatFacade(g, '#56697a', '#d9dde0'),
-  },
-  flatWarm: {
-    bay: 3.6, floor: 2.8,
-    walls: [0xffffff, 0xf6f1e6],
-    roofs: [0x6f6f72],
-    draw: (g) => flatFacade(g, '#9a6b3f', '#2f3a44'),
-  },
-  panel: {
-    // 1960s-80s schools and shops: blue panels, yellow piers, white window frames (like school Op Dreef).
-    bay: 3.4, floor: 3.3,
-    walls: [0xffffff],
-    roofs: [0x6f6f72],
-    draw: (g) => {
-      g.fillStyle = '#2f62b0';
-      g.fillRect(0, 0, 128, 128);
-      g.fillStyle = '#e2b437';
-      g.fillRect(0, 0, 14, 128);
-      glass(g, 22, 14, 98, 80, '#f4f4f0');
-      g.fillStyle = '#f4f4f0';
-      g.fillRect(70, 14, 3, 80);
-    },
-  },
-  house60: {
-    bay: 3.0, floor: 2.8,
-    walls: [0xc9a77c, 0xb98f6a, 0xd2b48c, 0xa86a4c],
-    roofs: [0x4a3a35, 0x3f3f44, 0x5a3b32],
-    draw: (g) => {
-      bricks(g);
-      glass(g, 16, 26, 96, 66, '#ffffff');
-      g.fillStyle = '#ffffff';
-      g.fillRect(62, 26, 4, 66);
-    },
-  },
-  eighties: {
-    bay: 3.0, floor: 2.9,
-    walls: [0x8a4b3a, 0x7b4636, 0x9b5a40, 0x6e4a3c],
-    roofs: [0x3f3f44, 0x4a3a35, 0x2f3033],
-    draw: (g) => {
-      bricks(g);
-      glass(g, 30, 28, 68, 66, '#5a4030');
-    },
-  },
-  church: {
-    bay: 3.2, floor: 6,
-    walls: [0x6e5e4e, 0x75634f, 0x7a6450],
-    roofs: [0x3d4248, 0x47413d],
-    draw: (g) => {
-      bricks(g);
-      // Tall arched window.
-      g.fillStyle = '#e8e2d6';
-      g.beginPath();
-      g.moveTo(44, 120); g.lineTo(44, 40); g.arc(64, 40, 20, Math.PI, 0); g.lineTo(84, 120); g.closePath(); g.fill();
-      g.fillStyle = '#3a4a63';
-      g.beginPath();
-      g.moveTo(48, 118); g.lineTo(48, 42); g.arc(64, 42, 16, Math.PI, 0); g.lineTo(80, 118); g.closePath(); g.fill();
-      g.fillStyle = '#e8e2d6';
-      g.fillRect(63, 30, 2, 88);
-    },
-  },
-  mosque: {
-    bay: 3.4, floor: 5,
-    walls: [0xd6bd85, 0xcdb27a], // yellow brick (Street View, Zamenhofdreef)
-    roofs: [0x7c8a96],
-    draw: (g) => {
-      g.fillStyle = '#2f4d6b';
-      g.beginPath();
-      g.moveTo(46, 116); g.lineTo(46, 50); g.arc(64, 50, 18, Math.PI, 0); g.lineTo(82, 116); g.closePath(); g.fill();
-    },
-  },
-  // Styles matched to Street View, per street (see src/game/streetLooks.ts).
-  row62: {
-    // 1960s terraced houses: brick, white band under the roof edge, coloured panel under the window.
-    plain: '#8c5647',
-    bay: 5.2, floor: 2.85,
-    walls: [0xffffff],
-    roofs: [0x5d6066],
-    draw: (g) => {
-      g.fillStyle = '#8c5647';
-      g.fillRect(0, 0, 128, 128);
-      bricks(g);
-      glass(g, 14, 30, 64, 46, '#f4f4f0');
-      g.fillStyle = '#e6cf72';
-      g.fillRect(10, 80, 72, 30); // panel under the window
-      g.fillStyle = '#f4f4f0';
-      g.fillRect(0, 0, 128, 8); // band
-      g.fillRect(92, 24, 26, 104); // door frame
-      g.fillStyle = '#e6cf72';
-      g.fillRect(96, 30, 18, 98);
-    },
-  },
-  row02: {
-    // 2000s houses: orange-brown brick, white frames, grey panels.
-    plain: '#9c5b3b',
-    bay: 5.0, floor: 2.8,
-    walls: [0xffffff],
-    roofs: [0x3f3f44],
-    draw: (g) => {
-      g.fillStyle = '#9c5b3b';
-      g.fillRect(0, 0, 128, 128);
-      bricks(g);
-      glass(g, 16, 26, 48, 40, '#f4f4f0');
-      g.fillStyle = '#6f7378';
-      g.fillRect(16, 74, 48, 22);
-      g.fillStyle = '#f4f4f0';
-      g.fillRect(12, 70, 56, 4);
-      glass(g, 90, 22, 26, 40, '#f4f4f0');
-      g.fillStyle = '#c98a3a';
-      g.fillRect(90, 68, 26, 60); // door
-    },
-  },
-  timber: {
-    // 1980s houses clad in dark horizontal boards, white window frames.
-    plain: '#3f444b',
-    bay: 3.4, floor: 2.8,
-    walls: [0xffffff],
-    roofs: [0x2f3033],
-    draw: (g) => {
-      g.fillStyle = '#3f444b';
-      g.fillRect(0, 0, 128, 128);
-      g.fillStyle = 'rgba(255,255,255,0.12)';
-      for (let y = 0; y < 128; y += 10) g.fillRect(0, y, 128, 2);
-      glass(g, 24, 26, 80, 60, '#f4f4f0');
-    },
-  },
-  woodSlat: {
-    // Modern flats with wooden slat cladding and concrete floor edges.
-    plain: '#8b6a4f',
-    bay: 3.6, floor: 3.0,
-    walls: [0xffffff],
-    roofs: [0x3a3b3e],
-    draw: (g) => {
-      g.fillStyle = '#8b6a4f';
-      g.fillRect(0, 0, 128, 128);
-      g.fillStyle = 'rgba(0,0,0,0.18)';
-      for (let y = 4; y < 100; y += 7) g.fillRect(0, y, 128, 2);
-      glass(g, 8, 18, 112, 62, '#3a3b3e');
-      g.fillStyle = '#d6d3cc';
-      g.fillRect(0, 104, 128, 24); // concrete floor edge
-    },
-  },
-  flatSand: {
-    // 1960s gallery flats in sand-coloured concrete with long window bands (Zamenhofdreef).
-    bay: 3.6, floor: 2.8,
-    plain: '#c2ad8c',
-    walls: [0xffffff],
-    roofs: [0x6f6f72],
-    draw: (g) => {
-      g.fillStyle = '#c2ad8c';
-      g.fillRect(0, 0, 128, 128);
-      glass(g, 4, 30, 120, 40, '#d8cdb8');
-      g.fillStyle = '#d8cdb8';
-      g.fillRect(0, 96, 128, 32); // balcony band
-      g.fillStyle = 'rgba(0,0,0,0.2)';
-      g.fillRect(0, 94, 128, 2);
-    },
-  },
-  row70: {
-    // 1970 terraced houses: brick, long balcony with grey glass railing on the first floor.
-    bay: 5.4, floor: 2.9,
-    plain: '#8f5a46',
-    walls: [0xffffff],
-    roofs: [0x3f3f44],
-    draw: (g) => {
-      g.fillStyle = '#8f5a46';
-      g.fillRect(0, 0, 128, 128);
-      bricks(g);
-      glass(g, 10, 16, 70, 46, '#f4f4f0');
-      glass(g, 94, 16, 24, 70, '#f4f4f0');
-      g.fillStyle = 'rgba(160,172,180,0.85)';
-      g.fillRect(0, 84, 128, 22); // glass balcony railing
-      g.fillStyle = '#d9dcde';
-      g.fillRect(0, 106, 128, 6);
-    },
-  },
-  row63w: {
-    // 1960s terraced houses with white render and dark doors (Moldaudreef).
-    bay: 5.0, floor: 2.8,
-    plain: '#e9e6df',
-    walls: [0xffffff],
-    roofs: [0x5d6066],
-    draw: (g) => {
-      g.fillStyle = '#e9e6df';
-      g.fillRect(0, 0, 128, 128);
-      glass(g, 12, 24, 64, 50, '#f4f4f0');
-      g.fillStyle = '#2f4d6b';
-      g.fillRect(92, 40, 22, 88); // door
-    },
-  },
-  shops: {
-    // Low shop buildings: big glass shopfronts under a dark fascia.
-    bay: 6, floor: 4.5,
-    plain: '#5c6066',
-    walls: [0xffffff],
-    roofs: [0x5d6066],
-    draw: (g) => {
-      g.fillStyle = '#5c6066';
-      g.fillRect(0, 0, 128, 128);
-      g.fillStyle = '#2b3442';
-      g.fillRect(0, 0, 128, 30); // fascia
-      glass(g, 6, 40, 116, 88, '#3a3f46');
-    },
-  },
-  brickOffice: {
-    // 2000s office blocks: red brick with a regular grid of square windows (Tiberdreef / Aidadreef).
-    bay: 2.4, floor: 3.2,
-    plain: '#a3492f',
-    walls: [0xffffff],
-    roofs: [0x3a3b3e],
-    draw: (g) => {
-      g.fillStyle = '#a3492f';
-      g.fillRect(0, 0, 128, 128);
-      bricks(g);
-      glass(g, 30, 30, 68, 64, '#2f3a44');
-    },
-  },
-  modern: {
-    bay: 3.4, floor: 3.0,
-    walls: [0xd9d4cc, 0xb8b2a8, 0x6d6f73, 0xc7b9a3],
-    roofs: [0x3a3b3e, 0x4a4b4f],
-    draw: (g) => glass(g, 12, 14, 104, 96, '#3a3b3e'),
-  },
-};
+import { ACCENTS, PLAIN, STYLES, STYLE_NAMES, facadeMaterial } from './facades';
 
 function footprintArea(pts: Pt[]) {
   let a = 0;
@@ -312,7 +31,7 @@ function flatFromPhoto(b: Building): 'flat' | 'flatBlue' | 'flatWarm' | null {
   return null;
 }
 
-function styleFor(b: Building): keyof typeof STYLES {
+function styleFor(b: Building): string {
   if (b.church) return b.church;
   if (b.look && b.look in STYLES) return b.look;
   const named = styleByYear(b);
@@ -320,7 +39,7 @@ function styleFor(b: Building): keyof typeof STYLES {
   return named;
 }
 
-function styleByYear(b: Building): keyof typeof STYLES {
+function styleByYear(b: Building): string {
   const year = b.year ?? 0;
   const floors = b.floors || Math.round(b.h / 3);
   if (!year) return b.h > 12 ? 'flatBlue' : 'house60';
@@ -329,22 +48,6 @@ function styleByYear(b: Building): keyof typeof STYLES {
   if (year < 1976) return floors >= 4 || b.h > 11 ? (['flat', 'flatBlue', 'flatWarm'] as const)[Math.abs(Math.round(b.pts[0][0] * 3 + b.pts[0][1])) % 3] : 'house60';
   if (year < 1996) return 'eighties';
   return 'modern';
-}
-
-function texture(style: Style) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 128, 128);
-  style.draw(g);
-  g.fillStyle = style.plain ?? '#ffffff';
-  g.fillRect(0, 0, 4, 4); // guaranteed plain-wall pixel for sheds/gables (uv 0.01, 0.99)
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
 }
 
 function openRing(pts: Pt[]): Pt[] {
@@ -375,87 +78,139 @@ function partyWalls(rings: Pt[][]) {
   );
 }
 
-class Builder {
+/** Triangles for one mesh (positions, colours and so on), city-wide; tiles.ts cuts them up. */
+class Walls {
   pos: number[] = [];
   nor: number[] = [];
   uv: number[] = [];
-  col: number[] = [];
-  tri(a: number[], b: number[], c: number[], color: THREE.Color, uvs?: number[][]) {
-    for (const [i, p] of [a, b, c].entries()) {
-      this.pos.push(p[0], p[1], p[2]);
-      this.col.push(color.r, color.g, color.b);
-      const t = uvs?.[i] ?? [0.01, 0.99];
-      this.uv.push(t[0], t[1]);
-    }
-  }
-  mesh(material: THREE.Material, computeNormals: boolean) {
+  wall: number[] = [];
+  acc: number[] = [];
+  top: number[] = [];
+  mesh() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(this.nor), 4, true));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('wall', new THREE.BufferAttribute(Uint8Array.from(this.wall), 4, true));
+    g.setAttribute('acc', new THREE.BufferAttribute(Uint8Array.from(this.acc), 4, true));
+    g.setAttribute('top', new THREE.Float32BufferAttribute(this.top, 1));
+    const m = new THREE.Mesh(g, facadeMaterial());
+    m.castShadow = m.receiveShadow = true;
+    return m;
+  }
+}
+class Roofs {
+  pos: number[] = [];
+  col: number[] = [];
+  tri(a: number[], b: number[], c: number[], color: THREE.Color) {
+    for (const p of [a, b, c]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.col.push(color.r, color.g, color.b);
+    }
+  }
+  mesh() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    if (computeNormals) g.computeVertexNormals();
-    else g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    const m = new THREE.Mesh(g, material);
+    g.computeVertexNormals();
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    // Rows of tiles on sloping roofs, soft patches on flat ones.
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.noiseMap = { value: noiseTexture() };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vRoof;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoof = vec4( position, abs( normal.y ) );');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vRoof; uniform sampler2D noiseMap;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float row = vRoof.y / 0.34, fw = fwidth( row );
+          float slope = step( vRoof.w, 0.97 ) * step( 0.2, vRoof.w );
+          diffuseColor.rgb *= 1.0 - slope * 0.3 * smoothstep( 0.6, 0.95, fract( row ) ) * clamp( 1.0 - fw * 1.5, 0.0, 1.0 );
+          diffuseColor.rgb *= 0.86 + 0.28 * texture2D( noiseMap, vRoof.xz / 23.0 ).r;`);
+    };
+    const m = new THREE.Mesh(g, mat);
     m.castShadow = m.receiveShadow = true;
     return m;
   }
 }
 
-/** All buildings: one wall mesh per façade style, plus one roof mesh. */
+/** Always the same "random" number in [0, 1) for a place. */
+const pick = (x: number, z: number, k = 0) => {
+  const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+const CANDY = [0xf7d26b, 0xff9f7a, 0x8fd3c1, 0x9cc4f0, 0xffe6bd, 0xf49ac0, 0xb8dc7a];
+/** The real colour with the volume turned up: same hue, bright and clear. Grey walls get a cheerful colour. */
+function brighten(hex: number, r: number, out: THREE.Color) {
+  const { h, s, l } = hslOf(hex);
+  if (s < 0.1 || r > 0.78) return out.setHex(CANDY[Math.floor(r * 997) % CANDY.length]);
+  return out.setHSL((h + (r - 0.4) * 0.05 + 1) % 1, Math.min(0.82, 0.5 + s * 0.6), 0.56 + Math.min(0.2, l * 0.25) + r * 0.06, THREE.SRGBColorSpace);
+}
+const TILES = [0xe0573c, 0xc9443e, 0x4a78b8, 0x2f9a90, 0x9a5a9a, 0xe88a3c, 0xd0503a, 0x5a6fa0];
+const FLAT_ROOFS = [0xe8c79a, 0xd9d0c4, 0x9ccc5c, 0xf0a878, 0xb9d6e0, 0x8fc258];
+
+/** All buildings: one mesh for the walls and one for the roofs. */
 export function buildBuildings(list: Building[], lod3d?: { pos: Int16Array; idx: Uint16Array }): THREE.Group {
   const rings = list.map((b) => openRing(b.pts));
   const party = partyWalls(rings);
-  const walls = new Map<string, Builder>();
-  const roofs = new Builder();
-  const wc = new THREE.Color(), rc = new THREE.Color();
+  const W = new Walls(), roofs = new Roofs();
+  const wc = new THREE.Color(), rc = new THREE.Color(), ac = new THREE.Color();
 
   list.forEach((b, idx) => {
     const ring = rings[idx];
     if (ring.length < 3) return;
-    const styleName = styleFor(b);
-    const style = STYLES[styleName];
+    const styleName = styleFor(b), style = STYLES[styleName];
+    const [hx, hz] = ring[0], r0 = pick(hx, hz), r1 = pick(hx, hz, 1), seed = Math.floor(pick(hx, hz, 2) * 255);
     const small = b.h <= 4 && (b.floors ?? 1) <= 1;
     const pitched = !!(b.eave && b.ridge);
     const wallH = pitched ? b.eave! : b.h;
-    wc.setHex(style.walls[idx % style.walls.length]);
-    if (b.lookWall !== undefined) wc.setHex(b.lookWall);
-    else if (b.facade && !styleName.startsWith('flat') && styleName !== 'panel' && !b.look) {
-      // Real wall colour from a street photo. Photos are often in shade: lift the brightness.
-      const { h, s, l } = hslOf(b.facade[0]);
-      wc.setHSL(h, Math.min(0.55, s * 1.15), Math.max(0.25, Math.min(0.88, l * 1.3 + 0.06)));
-    }
-    rc.setHex(pitched ? style.roofs[idx % style.roofs.length] : [0x6f6f72, 0x7d7a74, 0x5d6066][idx % 3]);
-    if (b.roofColor !== undefined) {
-      // Real roof colour from the aerial photo. Aerial photos look hazy, so make it
-      // a bit richer and darker.
-      rc.setHex(b.roofColor);
-      const hsl = { h: 0, s: 0, l: 0 };
-      rc.getHSL(hsl);
-      rc.setHSL(hsl.h, Math.min(1, hsl.s * 1.6), hsl.l * 0.8);
-    }
-    const wb = walls.get(styleName) ?? walls.set(styleName, new Builder()).get(styleName)!;
+    if (style.walls && !small) wc.setHex(style.walls[Math.floor(r0 * style.walls.length)]);
+    else brighten(b.lookWall ?? b.facade?.[0] ?? 0xb98f6a, r0, wc);
+    const accents = style.accents ?? ACCENTS;
+    ac.setHex(accents[Math.floor(r1 * accents.length)]);
+    const roofList = pitched ? TILES : FLAT_ROOFS;
+    rc.setHex(roofList[Math.floor(pick(hx, hz, 3) * roofList.length)]);
+    const byte = (c: THREE.Color) => { const h = c.getHex(); return [h >> 16, (h >> 8) & 255, h & 255]; };
+    const wallB = byte(wc), accB = byte(ac), styleNo = STYLE_NAMES.indexOf(styleName);
+    const put = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, plain: boolean, top: number) => {
+      W.pos.push(x, y, z);
+      W.nor.push(nx * 127, ny * 127, nz * 127, 0);
+      W.uv.push(u, v);
+      W.wall.push(wallB[0], wallB[1], wallB[2], plain ? PLAIN : styleNo);
+      W.acc.push(accB[0], accB[1], accB[2], seed);
+      W.top.push(top);
+    };
+    const bays = (len: number) => (len < style.bay * 0.62 ? 0 : Math.max(1, Math.round(len / style.bay)));
+    const storeys = (h: number) => Math.max(1, Math.round(h / style.floor));
 
     if (b.lod && lod3d) {
-      // Real 3D shape (3D BAG LoD2.2): walls get the façade texture, roofs the measured colour.
+      // Real 3D shape (3D BAG LoD2.2). First find each flat piece of wall, so that a whole number
+      // of windows fits on it.
       const [v0, , i0, nWall, nRoof] = b.lod;
       const P = (k: number) => [lod3d.pos[(v0 + k) * 3] / 10, lod3d.pos[(v0 + k) * 3 + 1] / 10, lod3d.pos[(v0 + k) * 3 + 2] / 10];
+      const planes = new Map<string, { lo: number; hi: number; top: number }>();
+      const tris: { p: number[][]; n: number[]; t: number[]; plane: { lo: number; hi: number; top: number } }[] = [];
       for (let t = 0; t < nWall; t += 3) {
-        const a = P(lod3d.idx[i0 + t]), bb = P(lod3d.idx[i0 + t + 1]), cc = P(lod3d.idx[i0 + t + 2]);
+        const p = [P(lod3d.idx[i0 + t]), P(lod3d.idx[i0 + t + 1]), P(lod3d.idx[i0 + t + 2])], [a, bb, cc] = p;
         const ux = bb[0] - a[0], uy = bb[1] - a[1], uz = bb[2] - a[2], vx = cc[0] - a[0], vy = cc[1] - a[1], vz = cc[2] - a[2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         const nl = Math.hypot(nx, ny, nz) || 1;
         nx /= nl; ny /= nl; nz /= nl;
-        const hl = Math.hypot(nx, nz) || 1, tx = -nz / hl, tz = nx / hl; // along the wall
-        for (const p of [a, bb, cc]) {
-          wb.pos.push(p[0], p[1], p[2]);
-          wb.nor.push(nx, ny, nz);
-          wb.uv.push(small ? 0.01 : (p[0] * tx + p[2] * tz) / style.bay, small ? 0.99 : p[1] / style.floor);
-          wb.col.push(wc.r, wc.g, wc.b);
+        const hl = Math.hypot(nx, nz) || 1, tan = [-nz / hl, nx / hl]; // along the wall
+        const key = `${Math.round(nx * 12)},${Math.round(nz * 12)},${Math.round(a[0] * nx + a[2] * nz)}`;
+        const plane = planes.get(key) ?? planes.set(key, { lo: Infinity, hi: -Infinity, top: 0 }).get(key)!;
+        for (const q of p) {
+          const s = q[0] * tan[0] + q[2] * tan[1];
+          plane.lo = Math.min(plane.lo, s);
+          plane.hi = Math.max(plane.hi, s);
+          plane.top = Math.max(plane.top, q[1]);
         }
+        tris.push({ p, n: [nx, ny, nz], t: tan, plane });
       }
-      for (let t = nWall; t < nWall + nRoof; t += 3) {
-        roofs.tri(P(lod3d.idx[i0 + t]), P(lod3d.idx[i0 + t + 1]), P(lod3d.idx[i0 + t + 2]), rc);
+      for (const { p, n, t, plane } of tris) {
+        const len = plane.hi - plane.lo, nb = bays(len), plain = small || !nb, ns = storeys(pitched ? Math.min(plane.top, b.eave!) : plane.top);
+        const high = pitched ? Math.min(plane.top, b.eave!) : plane.top;
+        for (const q of p) put(q[0], q[1], q[2], n[0], n[1], n[2], ((q[0] * t[0] + q[2] * t[1] - plane.lo) / len) * nb, (q[1] / high) * ns, plain, pitched ? 0 : plane.top);
       }
+      for (let t = nWall; t < nWall + nRoof; t += 3) roofs.tri(P(lod3d.idx[i0 + t]), P(lod3d.idx[i0 + t + 1]), P(lod3d.idx[i0 + t + 2]), rc);
       return;
     }
 
@@ -466,24 +221,17 @@ export function buildBuildings(list: Building[], lod3d?: { pos: Int16Array; idx:
       area += x0 * z1 - x1 * z0;
     }
     const sign = area > 0 ? 1 : -1;
-    let u = 0;
     for (let i = 0; i < ring.length; i++) {
       const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.01) continue;
       const nx = (sign * (bz - az)) / len, nz = (sign * -(bx - ax)) / len;
-      const plain = small || party[idx][i];
-      const u0 = plain ? 0.01 : u / style.bay, u1 = plain ? 0.01 : (u + len) / style.bay;
-      const v0 = plain ? 0.99 : 0, v1 = plain ? 0.99 : wallH / style.floor;
-      const quad = [[ax, 0, az, u0, v0], [bx, 0, bz, u1, v0], [bx, wallH, bz, u1, v1], [ax, wallH, az, u0, v1]];
+      const nb = bays(len), plain = small || party[idx][i] || !nb, ns = storeys(wallH);
+      const quad = [[ax, 0, az, 0, 0], [bx, 0, bz, nb, 0], [bx, wallH, bz, nb, ns], [ax, wallH, az, 0, ns]];
       for (const k of sign > 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) {
         const [x, y, z, uu, vv] = quad[k];
-        wb.pos.push(x, y, z);
-        wb.nor.push(nx, 0, nz);
-        wb.uv.push(uu, vv);
-        wb.col.push(wc.r, wc.g, wc.b);
+        put(x, y, z, nx, 0, nz, uu, vv, plain, pitched ? 0 : wallH);
       }
-      u += len;
     }
 
     const at = (p: Pt, y: number) => [p[0], y, p[1]];
@@ -524,9 +272,6 @@ export function buildBuildings(list: Building[], lod3d?: { pos: Int16Array; idx:
   });
 
   const group = new THREE.Group();
-  for (const [name, wb] of walls) {
-    group.add(wb.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, map: texture(STYLES[name]) }), false));
-  }
-  group.add(roofs.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), true));
+  group.add(W.mesh(), roofs.mesh());
   return group;
 }
