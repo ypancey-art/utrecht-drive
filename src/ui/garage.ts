@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { t } from '../i18n';
 import { CARS, UPGRADE_KINDS, UPGRADE_COST, UPGRADE_PROBLEMS, PAINT_COST, upgradedStats, armourFactor, type CarSpec } from '../game/cars';
 import { upgradesFor, type Progress } from '../game/progress';
-import { buildCarModel } from '../art/carModels';
+import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sound } from '../audio/sound';
 import { groundOffset } from '../game/car';
@@ -10,15 +10,20 @@ import { h, button, confetti, modal, mathGate, toast } from './ui';
 
 const NEW_CAR_PROBLEMS = 6;
 
-/** Rotating 3D preview of a car. */
 const still = new URLSearchParams(location.search).has('still'); // testing: fixed angle
 
-function preview(canvas: HTMLCanvasElement) {
+/** Rotating 3D preview of a car. Made once and used again for every visit: a browser only allows about 16
+ *  of these pictures at a time and then takes away the oldest one, which is the game itself. */
+let made: ReturnType<typeof makePreview> | null = null;
+const preview = () => (made ??= makePreview());
+
+function makePreview() {
+  const canvas = h('canvas', { class: 'preview' }) as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -49,21 +54,24 @@ function preview(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera);
     raf = requestAnimationFrame(loop);
   };
-  raf = requestAnimationFrame(loop);
+  let model: CarModel | null = null;
   return {
+    canvas,
+    start() {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(loop);
+    },
     show(spec: CarSpec, paint: number) {
       stand.clear();
-      const m = buildCarModel(spec, paint);
+      if (model) disposeCarModel(model);
+      const m = (model = buildCarModel(spec, paint));
       // Place the wheels where the physics would put them (standing still).
       const d = spec.dims!, wx = d.wheelbase / 2, wz = d.track;
       [[wx, -wz], [wx, wz], [-wx, -wz], [-wx, wz]].forEach(([x, z], i) => m.wheels[i]?.position.set(x, d.wheelR, z));
       m.body.position.y = groundOffset(d.wheelR);
       stand.add(m.body, ...m.wheels);
     },
-    dispose() {
-      cancelAnimationFrame(raf);
-      renderer.dispose();
-    },
+    stop: () => cancelAnimationFrame(raf),
   };
 }
 
@@ -76,17 +84,17 @@ function bar(label: string, value: number) {
 export function openGarage(p: Progress, grade: Progress['grade'], onChange: () => void): Promise<void> {
   return new Promise((resolve) => {
     let viewing = p.carId;
-    const canvas = h('canvas', { class: 'preview' }) as HTMLCanvasElement;
+    const view = preview();
     const tabs = h('div', { class: 'tabs' });
     const info = h('div', { class: 'garage-info' });
     const coins = h('div', { class: 'coins-big' });
-    const close = modal(h('div', { class: 'garage-head' }, h('h2', {}, `🏎️ ${t('garage')}`), coins), tabs, canvas, info,
+    const close = modal(h('div', { class: 'garage-head' }, h('h2', {}, `🏎️ ${t('garage')}`), coins), tabs, view.canvas, info,
       h('div', { class: 'row foot' }, button(t('close'), () => {
-        view.dispose();
+        view.stop();
         close();
         resolve();
       }, 'primary big esc')));
-    const view = preview(canvas);
+    view.start();
     const save = () => {
       onChange();
       render();
