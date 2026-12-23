@@ -1,6 +1,6 @@
-// Hats, outfits and shoes as a few simple shapes put over a figure (feet at y = 0, facing +x).
+// Hats, outfits and shoes as a few simple shapes.
 import * as THREE from 'three';
-import { garment, type Wear } from '../game/wardrobe';
+import { garment } from '../game/wardrobe';
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const ball = new THREE.SphereGeometry(0.5, 12, 8);
@@ -59,28 +59,6 @@ export function hatMesh(id: string | null, size: number): THREE.Group {
       break;
   }
   g.scale.setScalar(size);
-  return g;
-}
-
-/** Everything you wear, over the walking figure. */
-export function clothes(wear: Wear): THREE.Group {
-  const g = new THREE.Group();
-  const hat = hatMesh(wear.hat, 0.78);
-  hat.position.y = 1.62;
-  g.add(hat);
-  const outfit = garment(wear.outfit);
-  if (outfit) {
-    put(g, tube, outfit.color, 0.72, 0.4, 0.86, 0, 0.62);
-    if (outfit.id === 'purple' || outfit.id === 'gold') put(g, box, outfit.id === 'gold' ? 0xe5483c : 0x35207a, 0.07, 0.75, 0.55, -0.45, 0.6).rotation.z = -0.25; // cape
-  }
-  const shoes = garment(wear.shoes);
-  if (shoes) {
-    const long = shoes.id === 'clown' || shoes.id === 'banana' ? 0.72 : 0.48;
-    for (const z of [-0.2, 0.2]) {
-      put(g, ball, shoes.color, long, 0.3, 0.36, long / 2 - 0.16, 0.13, z);
-      if (shoes.id === 'rainbow') put(g, ball, 0x4dabff, 0.22, 0.22, 0.3, long - 0.22, 0.15, z);
-    }
-  }
   return g;
 }
 

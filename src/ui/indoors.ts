@@ -10,7 +10,6 @@ import type { DriveInput } from '../game/car';
 import type { Walker } from '../game/walker';
 import { makeHero } from '../art/peopleMeshes';
 import { makeRider } from '../art/eggMeshes';
-import { clothes } from '../art/wardrobeMeshes';
 import { sound } from '../audio/sound';
 import { h, button, mathGate, toast, isOpen } from './ui';
 import { bubble } from './talk';
@@ -176,7 +175,7 @@ export function indoors(d: Deps) {
 
   function dress() {
     if (!inside) return;
-    inside.hero.dress(clothes(d.progress.wear));
+    inside.hero.dress(d.progress.wear, d.progress.who);
   }
 
   function blink(fn: () => void) {
@@ -286,7 +285,7 @@ export function indoors(d: Deps) {
     i.heading = Math.PI / 2; // turn to the mirror (that's you)
     if (shopEl.classList.contains('hidden')) (i.x = 0), (i.z = 0.6); // step into the middle of the shop
     document.body.classList.add('shopping');
-    i.hero.dress(clothes(trying ? { ...p.wear, [trying.slot]: trying.id } : p.wear));
+    i.hero.dress(trying ? { ...p.wear, [trying.slot]: trying.id } : p.wear, p.who);
     const tabs = h('div', { class: 'row' }, ...SLOTS.map((s) => button(t(`slot_${s}`), () => openShop(s), s === slot ? 'primary' : '')));
     const list = h('div', { class: 'row list' }, ...CLOTHES.filter((c) => c.slot === slot).map((c) =>
       button(`${c[getLang()]} ${p.clothes.includes(c.id) ? (p.wear[c.slot] === c.id ? '✓' : '') : `🪙${c.price}`}`, () => openShop(slot, c), c === trying ? 'primary' : '')));

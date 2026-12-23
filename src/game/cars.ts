@@ -141,7 +141,7 @@ export const POLICE: CarSpec = {
 export const BICYCLE: CarSpec = {
   id: 'bicycle', name: 'Fiets', model: '', bike: 'city', price: 0,
   colors: [0x1e1f22, 0xd8413a, 0x2f7fd8, 0x43a75b, 0xf2efe6, 0xf2c14e],
-  stats: { mass: 1100, engineForce: 2000, brakeForce: 90, maxSpeed: 8.4, maxSteer: 0.75, grip: 3.3 },
+  stats: { mass: 1100, engineForce: 2500, brakeForce: 110, maxSpeed: 10.5, maxSteer: 0.75, grip: 3.3 },
   armour: 1,
   dims: { length: 2.1, width: 1, height: 1.8, wheelR: 0.34, wheelbase: 1.6, track: 0.45, bike: 'city' },
 };

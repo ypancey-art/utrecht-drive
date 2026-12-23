@@ -23,7 +23,7 @@ import { buildDecor } from './art/decorMeshes';
 import { applyStreetLooks } from './game/streetLooks';
 import { People } from './game/people';
 import { Doors } from './game/doors';
-import { makePersonVisual, makeCrashFx, loadPeopleModels } from './art/peopleMeshes';
+import { makePersonVisual, makeCrashFx } from './art/peopleMeshes';
 import { Traffic } from './game/traffic';
 import { buildMissions, MissionRunner, MISSION_SIZE, REACH_RADIUS } from './game/missions';
 import { CARS, BICYCLE, POLICE, carById, upgradedStats, armourFactor } from './game/cars';
@@ -49,8 +49,9 @@ import { indoors } from './ui/indoors';
 import { partyGames } from './ui/partyGames';
 import type { Msg } from './game/party';
 import { Doorways } from './game/interiors';
-import { clothes, makeTrail } from './art/wardrobeMeshes';
+import { makeTrail } from './art/wardrobeMeshes';
 import { garment, wearCode } from './game/wardrobe';
+import { characterCode } from './game/characters';
 import { Cycling } from './game/cycling';
 import { EYE } from './game/walker';
 import { activities, type Loan } from './ui/activities';
@@ -125,7 +126,7 @@ const mark = (name: string) => {
 };
 
 async function start() {
-  const [, map] = await Promise.all([RAPIER.init(), loadMap(), loadCarAssets([...CARS, POLICE]), loadPeopleModels()]);
+  const [, map] = await Promise.all([RAPIER.init(), loadMap(), loadCarAssets([...CARS, POLICE])]);
   mark('load files');
   const progress = loadProgress();
   const save = () => {
@@ -253,9 +254,9 @@ async function start() {
   let foot: ReturnType<typeof onFoot> | null = null;
   const myInfo = (): MyInfo => {
     // On foot: newer games draw a person, older ones show a scooter.
-    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true, wear: wearCode(progress.wear) };
+    if (foot?.walker) return { nick, car: 'scooter', paint: 0, foot: true, wear: wearCode(progress.wear), who: characterCode(progress.who) };
     // On a bicycle: older games show a scooter.
-    if (loan?.id === 'bicycle') return { nick, car: 'scooter', paint: loan.paint, bike: true };
+    if (loan?.id === 'bicycle') return { nick, car: 'scooter', paint: loan.paint, bike: true, wear: wearCode(progress.wear), who: characterCode(progress.who) };
     const spec = carById(progress.carId);
     if (loan) return { nick, car: loan.id, paint: loan.paint };
     return { nick, car: spec.id, paint: spec.colors[upgradesFor(progress, spec.id).paint] ?? 0 };
@@ -305,7 +306,7 @@ async function start() {
     car = new Car(world, upgradedStats(spec, up), spec.dims!);
     built = { id: spec.id, paint: loan?.paint ?? spec.colors[up.paint] ?? 0 };
     model = buildCarModel(spec, built.paint);
-    model.dress?.(progress.wear);
+    model.dress?.(progress.wear, progress.who);
     scene.add(model.body, ...model.wheels);
     if (pose) car.place(pose.x, pose.z, pose.dx, pose.dz);
     roofY = spec.dims!.height - groundOffset(spec.dims!.wheelR);
@@ -567,7 +568,7 @@ async function start() {
   foot.provide((w) => party!.option(w));
   const funfair = playFun({
     scene, world, items: play.items, trampolines: trampolines(play),
-    play: (s, action) => foot!.play(s, action),
+    play: (s, action, seat) => foot!.play(s, action, seat),
     heroEmote: (name) => foot!.hero?.emote(name),
     coins: (n) => {
       progress.coins += n;
@@ -588,7 +589,7 @@ async function start() {
     pies: () => party!.take(),
     dressed: () => {
       dressedHero = null;
-      model.dress?.(progress.wear);
+      model.dress?.(progress.wear, progress.who);
       room?.setInfo(myInfo());
     },
   });
@@ -1182,7 +1183,7 @@ async function start() {
       funfair.update(dt, w);
       games!.update(dt);
       house!.outside(dt, here.x, here.z);
-      if (w && foot!.hero !== dressedHero) (dressedHero = foot!.hero), foot!.hero!.dress(clothes(progress.wear));
+      if (w && foot!.hero !== dressedHero) (dressedHero = foot!.hero), foot!.hero!.dress(progress.wear, progress.who);
       // Silly shoes squeak, or leave a trail.
       const silly = w && !w.airborne ? garment(progress.wear.shoes)?.extra : undefined;
       if (silly && (shoeWalk += w!.speed * dt) > 1.1) {
@@ -1240,7 +1241,7 @@ async function start() {
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
     const camY = p.y + (walker ? 2.6 : 4);
-    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, walker ? -6 : -9);
+    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9);
     camera.position.copy(camPos);
     viewer.x = p.x;
     viewer.z = p.z;

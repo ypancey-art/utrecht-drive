@@ -217,8 +217,9 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
     /** Another kind of thing the button can do near the walker. */
     provide: (p: (w: Walker) => Option | null) => providers.push(p),
     /** A slide, swing or other short ride takes over. */
-    play(s: Script | null, action: ScriptAction = null) {
+    play(s: Script | null, action: ScriptAction = null, seat: 'swing' | 'slide' | null = null) {
       script = s;
+      hero?.seat(seat);
       scriptAction = action;
     },
     get playing() {
@@ -232,7 +233,7 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
     step(dt: number, input: DriveInput, cars: Traffic[]) {
       if (!walker) return;
       if (script) {
-        if (!script(dt, walker, input)) script = null;
+        if (!script(dt, walker, input)) (script = null), hero?.seat(null);
         return;
       }
       held = input.throttle > 0 ? held + dt : 0;

@@ -58,7 +58,8 @@ test('at least 100 doors all over the city, each somewhere you can stand', async
     house.enter(d);
     for (let i = 0; i < 20; i++) house.frame(1 / 30, { throttle: 1, steer: i < 10 ? 1 : -1, handbrake: false }, 1.6);
     house.state!.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh && !live.has(o.geometry)) {
+      // (People's shapes are kept and shared: there is a fixed number of them.)
+      if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !live.has(o.geometry)) {
         const g = o.geometry;
         live.add(g);
         g.addEventListener('dispose', () => live.delete(g));

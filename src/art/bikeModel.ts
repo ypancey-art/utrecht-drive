@@ -1,8 +1,9 @@
-// The scooter and the motorbike: low-poly, built from a few shared shapes, with a rider in a helmet.
+// The scooter and the motorbike: low-poly, built from a few shared shapes, with you as the rider.
 import * as THREE from 'three';
 import { groundOffset } from '../game/car';
-import { garment, type Wear } from '../game/wardrobe';
-import { hatMesh } from './wardrobeMeshes';
+import { characterById } from '../game/characters';
+import type { Wear } from '../game/wardrobe';
+import { Toon } from './toonPeople';
 import type { CarSpec } from '../game/cars';
 import type { CarModel } from './carModels';
 
@@ -15,8 +16,7 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
   const d = spec.dims!, sport = spec.bike === 'sport';
   const material = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15 });
   const body = material(paint || spec.colors[0]), dark = material(0x1d1f22), metal = material(0xb8bec4);
-  const shirt = material(sport ? 0x2b2f36 : 0xe8702a), skin = material(0xe0ac84), jeans = material(0x35507a), helmet = material(0xf4f4f2);
-  const all = [body, dark, metal, shirt, skin, jeans, helmet];
+    const all: THREE.Material[] = [body, dark, metal];
 
   /** Leans as a whole, around the line where the tyres touch the ground (y = 0 inside). */
   const lean = new THREE.Group();
@@ -63,18 +63,9 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
   }
 
   // The rider: sits on the seat, hands on the handlebar.
-  const rider = new THREE.Group();
-  lean.add(rider);
-  add(rider, box, shirt, [0.28, 0.55, 0.38], -0.18, 1.12, 0, sport ? -0.6 : -0.15);
-  const hx = sport ? 0.08 : -0.1, hy = sport ? 1.45 : 1.55;
-  add(rider, ball, skin, [0.26, 0.28, 0.26], hx, hy);
-  add(rider, ball, helmet, [0.38, 0.34, 0.36], hx - 0.02, hy + 0.07);
-  add(rider, box, dark, [0.08, 0.1, 0.28], hx + 0.15, hy + 0.04); // visor
-  for (const z of [-1, 1]) {
-    add(rider, box, shirt, [0.48, 0.1, 0.1], 0.14, 1.12, z * 0.24, sport ? -0.25 : -0.35); // arm
-    add(rider, box, jeans, [0.48, 0.14, 0.14], -0.06, 0.86, z * 0.16, 0.12); // upper leg
-    add(rider, box, jeans, [0.12, 0.5, 0.12], 0.18, 0.6, z * 0.2, sport ? -0.35 : 0.15); // lower leg
-  }
+  const rider = makeRider(all, -0.3, 0.4);
+  rider.toon.pose({ name: 'ride', crank: 0, low: true });
+  lean.add(rider.group);
 
   // Behind the rider: where the egg or the animal rides along.
   const mount = new THREE.Group();
@@ -88,8 +79,8 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
     wheels: [0, 1, 2, 3].map(() => new THREE.Group()), // the bike draws its own two
     wheelOutset: 0,
     mount,
-    seated: (on) => (rider.visible = on),
-    dress: dresser(rider, shirt, hx - 0.02, hy + 0.22),
+    seated: (on) => (rider.group.visible = on),
+    dress: rider.dress,
     animate(speed, steer) {
       const target = -Math.max(-0.6, Math.min(0.6, Math.atan((speed * speed * Math.tan(steer)) / (d.wheelbase * 9.81))));
       roll += (target - roll) * 0.15;
@@ -110,8 +101,7 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
   const d = spec.dims!;
   const material = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.15 });
   const frame = material(paint || spec.colors[0]), dark = material(0x1d1f22), metal = material(0xb8bec4);
-  const shirt = material(0xd94a3a), skin = material(0xe0ac84), jeans = material(0x35507a), hair = material(0x5a3a1f);
-  const all = [frame, dark, metal, shirt, skin, jeans, hair];
+    const all: THREE.Material[] = [frame, dark, metal];
   const lean = new THREE.Group();
   lean.position.y = -groundOffset(d.wheelR);
   const add = (parent: THREE.Object3D, shape: THREE.BufferGeometry, mat: THREE.Material, size: [number, number, number], x: number, y: number, z = 0, tilt = 0) => {
@@ -158,26 +148,9 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
   add(lean, box, dark, [0.26, 0.05, 0.13], -0.26, 0.9); // saddle
   add(lean, box, dark, [0.34, 0.04, 0.2], -0.6, 0.74); // carrier
 
-  const rider = new THREE.Group();
-  lean.add(rider);
-  strut(rider, shirt, 0.26, 0, -0.24, 1.0, -0.1, 1.45);
-  add(rider, ball, skin, [0.27, 0.29, 0.27], -0.05, 1.67);
-  add(rider, ball, hair, [0.3, 0.18, 0.3], -0.08, 1.77);
-  for (const z of [-0.22, 0.22]) strut(rider, shirt, 0.09, z, -0.1, 1.35, 0.36, 1.08);
-  const legs = [-0.12, 0.12].map((z) => [strut(rider, jeans, 0.13, z, 0, 0, 1, 0), strut(rider, jeans, 0.11, z, 0, 0, 1, 0), add(rider, box, dark, [0.18, 0.07, 0.1], 0, 0, z)]);
-  /** Hip to foot with a knee in between, the foot on the pedal at this crank angle. */
-  const pedal = (angle: number) =>
-    legs.forEach(([thigh, shin, foot], i) => {
-      const a = angle + i * Math.PI, hx = -0.24, hy = 0.97;
-      const fx = -0.08 + Math.cos(a) * 0.15, fy = 0.38 + Math.sin(a) * 0.15;
-      const dist = Math.min(0.83, Math.hypot(fx - hx, fy - hy));
-      const out = Math.sqrt(0.42 ** 2 - (dist / 2) ** 2);
-      const kx = (hx + fx) / 2 - ((fy - hy) / dist) * out, ky = (hy + fy) / 2 + ((fx - hx) / dist) * out;
-      bar(thigh, hx, hy, kx, ky);
-      bar(shin, kx, ky, fx, fy);
-      foot.position.x = fx + 0.03;
-      foot.position.y = fy;
-    });
+  const rider = makeRider(all, -0.26, 0.47);
+  lean.add(rider.group);
+  const pedal = (crank: number) => rider.toon.pose({ name: 'ride', crank });
   pedal(0);
 
   const mount = new THREE.Group(); // the egg or animal rides on the carrier
@@ -191,8 +164,8 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
     wheels: [0, 1, 2, 3].map(() => new THREE.Group()),
     wheelOutset: 0,
     mount,
-    seated: (on) => (rider.visible = on),
-    dress: dresser(rider, shirt, -0.07, 1.83),
+    seated: (on) => (rider.group.visible = on),
+    dress: rider.dress,
     animate(speed, steer) {
       const target = -Math.max(-0.3, Math.min(0.3, Math.atan((speed * speed * Math.tan(steer)) / (d.wheelbase * 9.81))));
       roll += (target - roll) * 0.15;
@@ -209,15 +182,12 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
   };
 }
 
-/** Your hat on the rider's head, your colour on their back. */
-function dresser(rider: THREE.Group, shirt: THREE.MeshStandardMaterial, x: number, y: number) {
-  const usual = shirt.color.getHex();
-  let hat: THREE.Object3D | null = null;
-  return (wear: Wear) => {
-    hat?.removeFromParent();
-    hat = hatMesh(wear.hat, 0.4);
-    hat.position.set(x, y, 0);
-    rider.add(hat);
-    shirt.color.setHex(garment(wear.outfit)?.color ?? usual);
-  };
+/** Whoever you are, sitting at (x, y) with your own clothes on. */
+function makeRider(materials: THREE.Material[], x: number, y: number) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  materials.push(mat);
+  const toon = new Toon(characterById(null), null, true, mat);
+  const group = new THREE.Group().add(toon.root);
+  group.position.set(x, y, 0);
+  return { toon, group, dress: (wear: Wear, who: string) => toon.dress(characterById(who), wear) };
 }

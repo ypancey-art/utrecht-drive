@@ -5,8 +5,11 @@
 // kids' game), but it counts as an accident. A cyclist's bike flies off on its own.
 import type { RoadGraph } from './roadGraph';
 import type { Pt } from './mapData';
+import { JOG, JOGGERS, RIDE, SKIPPERS, STROLL } from './speeds';
 
 export type PersonKind = 'walker' | 'cyclist';
+
+export type Gait = 'walk' | 'jog' | 'skip';
 
 /** A person (and their bike) flying through the air after being hit. */
 export interface Flight {
@@ -20,7 +23,7 @@ export interface Emote { name: 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'th
 
 export interface PersonVisual {
   /** x, z, heading (radians, 0 = +x), walk phase, fallen 0..1, flying (when in the air or crashed) */
-  sync: (x: number, z: number, heading: number, phase: number, fallen: number, flight?: Flight | null, size?: number, emote?: Emote | null) => void;
+  sync: (x: number, z: number, heading: number, phase: number, fallen: number, flight?: Flight | null, size?: number, emote?: Emote | null, gait?: Gait) => void;
   dispose: () => void;
 }
 
@@ -51,13 +54,13 @@ export interface Person {
   held?: boolean; // talking, waiting or in a game: stands still and is never recycled
   face?: Pt; // what a held person looks at
   emote?: Emote | null;
+  gait?: Gait;
   quest?: boolean; // has a small favour to ask (marked "!")
 }
 
 const STILL: Emote = { name: 'idle', t: 0 };
 const G = 14; // a bit more than real gravity: snappier, cartoonier arcs
 
-const WALK = 1.35, RIDE = 4.6; // m/s
 const HIT_RANGE = 1.6;
 
 /** Can the player not see this spot appear: beyond where people are drawn, or behind the car. */
@@ -113,7 +116,7 @@ export class People {
       // Lying down after landing; standing up again in the last half second.
       const fallen = c ? (c.landed ? Math.min(1, p.down * 2) : 0) : 0;
       p.visual.sync(p.x, p.z, c ? p.fallDir : p.heading, p.phase, fallen,
-        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p), p.emote ?? (p.held ? STILL : null));
+        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p), p.emote ?? (p.held ? STILL : null), p.gait);
     }
   }
 
@@ -202,7 +205,7 @@ export class People {
 
   /** Carry on as before. */
   release(p: Person) {
-    Object.assign(p, { held: false, face: undefined, emote: null, speed: p.speed || (p.kind === 'cyclist' ? RIDE : WALK) });
+    Object.assign(p, { held: false, face: undefined, emote: null, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
   }
 
   /** The nearest person standing or walking within r metres. */
@@ -263,9 +266,10 @@ export class People {
     if (door) path = [door, ...path];
     const [x, z] = path[0];
     const heading = Math.atan2(path[1][1] - z, path[1][0] - x);
+    const dice = Math.random(), gait: Gait = bike || dice > JOGGERS + SKIPPERS ? 'walk' : dice < JOGGERS ? 'jog' : 'skip';
     this.list.push({
-      kind, x, z, heading, path: path.slice(1), from: path[0], lx: x, lz: z,
-      speed: (bike ? RIDE : WALK) * (0.8 + Math.random() * 0.4),
+      gait, kind, x, z, heading, path: path.slice(1), from: path[0], lx: x, lz: z,
+      speed: (bike ? RIDE : gait === 'jog' ? JOG : gait === 'skip' ? STROLL * 1.35 : STROLL) * (0.85 + Math.random() * 0.3),
       phase: Math.random() * 10, side: bike ? 0.7 : 0.4 + Math.random() * 0.5,
       down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind), leaving: !!door, quest: kind === 'walker' && Math.random() < 0.18,
     });
@@ -321,6 +325,6 @@ export class People {
     while (diff > Math.PI) diff -= 2 * Math.PI;
     while (diff < -Math.PI) diff += 2 * Math.PI;
     p.heading += diff * Math.min(1, dt * 6);
-    p.phase += p.speed * dt * (p.kind === 'cyclist' ? 1.2 : 2.6);
+    p.phase += p.speed * dt * (p.kind === 'cyclist' ? 1.2 : p.gait === 'jog' ? 3.6 : 5);
   }
 }

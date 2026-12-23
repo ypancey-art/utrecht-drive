@@ -4,79 +4,14 @@ import { distToViewer, shadowSwitch, PEOPLE_HIDE, PEOPLE_SHADOW } from './lod';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Emote, PersonKind, PersonVisual } from '../game/people';
 import { getLang } from '../i18n';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { crowd, characterById } from '../game/characters';
+import type { Wear } from '../game/wardrobe';
+import { Toon, stride, type Move } from './toonPeople';
 
-// Animated people: Kenney "Mini Characters" (CC0, public/models/people). Until they are loaded
-// (or if loading fails) the simple block people below are used.
-let kit: { figures: THREE.Object3D[]; clips: Map<string, THREE.AnimationClip>; height: number } | null = null;
-export async function loadPeopleModels() {
-  try {
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    const g = await loader.loadAsync(`${import.meta.env.BASE_URL}models/people/people.glb`);
-    // All characters share one skeleton and one set of clips, but the loader made the bone names
-    // unique ("arm-left_3"): give them their own names back so the clips find them.
-    const names = new Set<string>();
-    g.scenes[0].traverse((o) => names.add(o.name));
-    const figures = g.scenes.map((sc) => {
-      sc.traverse((o) => {
-        const base = o.name.replace(/_\d+$/, '');
-        if (base !== o.name && names.has(base)) o.name = base;
-        if (o instanceof THREE.Mesh) {
-          o.castShadow = true;
-          o.frustumCulled = false; // skinned: the bind-pose bounds are not where the mesh is
-        }
-      });
-      return sc;
-    });
-    const box = new THREE.Box3().setFromObject(figures[0]);
-    kit = { figures, clips: new Map(g.animations.map((a) => [a.name, a])), height: box.max.y - box.min.y };
-  } catch (e) {
-    console.warn('people models not loaded', e);
-  }
-}
-
-/** Reactions drawn without clips: the whole body bobs and turns, and the arm bones are raised. */
-function emoter(figure: THREE.Object3D | null, body: THREE.Object3D) {
-  const arms = ['arm-left', 'arm-right'].map((n) => figure?.getObjectByName(n));
-  const rest = arms.map((a) => a?.quaternion.clone());
-  let on = false;
-  const base = body.scale.clone();
-  return (e: Emote | null | undefined) => {
-    if (on) {
-      arms.forEach((a, i) => a?.quaternion.copy(rest[i]!));
-      body.position.set(0, 0, 0);
-      body.rotation.set(0, 0, 0);
-      body.scale.copy(base);
-      on = false;
-    }
-    if (!e) return;
-    on = true;
-    const t = e.t, raise = (i: number, x: number, z = 0) => (arms[i]?.rotation.set(x, 0, z));
-    if (e.name === 'wave') raise(1, -0.3, 2.4 + Math.sin(t * 11) * 0.45);
-    else if (e.name === 'five') (raise(1, -2.4), (body.position.y = Math.max(0, Math.sin(t * 6)) * 0.18));
-    else if (e.name === 'dance') {
-      body.position.y = Math.abs(Math.sin(t * 7)) * 0.22;
-      body.rotation.y = Math.sin(t * 3.5) * 1.1;
-      raise(0, 0, -2.2 - Math.sin(t * 7) * 0.5);
-      raise(1, 0, 2.2 - Math.sin(t * 7) * 0.5);
-    } else if (e.name === 'laugh') {
-      body.position.y = Math.abs(Math.sin(t * 14)) * 0.07;
-      body.rotation.z = 0.18;
-    } else if (e.name === 'yes') body.position.y = Math.abs(Math.sin(t * 6)) * 0.3;
-    else if (e.name === 'throw') raise(1, -3 + Math.min(1, t * 3) * 2.2);
-    else if (e.name === 'duck') body.scale.y = base.y * 0.55;
-  };
-}
-
-const SKIN = [0xf1c7a5, 0xd9a07a, 0xa86b45, 0x6e4329, 0xe8b894];
-const SHIRT = [0xd94a3a, 0x2f7fd8, 0xf2c14e, 0x43a75b, 0xffffff, 0x1d1f22, 0x8e5bd1, 0xff8a3d, 0x4fc1c9];
-const PANTS = [0x26303f, 0x3b4f73, 0x1d1f22, 0x6b5a45, 0x8a8f96];
-const HAIR = [0x2a1d14, 0x5a3a1f, 0xd8b56a, 0x111111, 0x9a5a2a];
-const BIKE = [0x1d1f22, 0xd94a3a, 0x2f7fd8, 0x43a75b, 0xf2f2f2];
+const BIKE = [0xff4f6d, 0x3a86ff, 0x3ecf6a, 0xffc92e, 0x8a4fd8, 0x1fb5a6];
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+/** Everybody who may walk past. Their shapes are made once and shared. */
+const CROWD = crowd(36);
 
 function colored(geo: THREE.BufferGeometry, color: number, m?: THREE.Matrix4) {
   const g = (geo.index ? geo.toNonIndexed() : geo);
@@ -99,27 +34,6 @@ function mesh(parts: THREE.BufferGeometry[]) {
   return m;
 }
 
-/** Upper body (torso, arms, head, hair) with its feet at y = 0 relative to the hip height given. */
-function upperBody(hip: number, shirt: number, skin: number, hair: number, armsForward = false) {
-  const parts = [
-    colored(new THREE.BoxGeometry(0.26, 0.55, 0.38), shirt, at(0, hip + 0.3, 0)),
-    colored(new THREE.SphereGeometry(0.13, 10, 8), skin, at(0, hip + 0.72, 0)),
-    colored(new THREE.SphereGeometry(0.135, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), hair, at(-0.01, hip + 0.74, 0)),
-  ];
-  for (const s of [-1, 1]) {
-    if (armsForward) parts.push(colored(new THREE.BoxGeometry(0.45, 0.09, 0.09), shirt, at(0.2, hip + 0.42, s * 0.22, 0, 0, -0.5)));
-    else parts.push(colored(new THREE.BoxGeometry(0.09, 0.5, 0.09), shirt, at(0, hip + 0.3, s * 0.24)));
-  }
-  return parts;
-}
-
-function leg(len: number, pants: number) {
-  // Pivot at the hip: the leg hangs down from y = 0.
-  const g = new THREE.Group();
-  g.add(mesh([colored(new THREE.BoxGeometry(0.12, len, 0.12), pants, at(0, -len / 2, 0)), colored(new THREE.BoxGeometry(0.2, 0.08, 0.12), 0x222222, at(0.04, -len + 0.04, 0))]));
-  return g;
-}
-
 /** A flat five-pointed star (for the dizzy stars and the crash sparks). */
 function starGeometry(r: number) {
   const shape = new THREE.Shape();
@@ -137,13 +51,10 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   const root = new THREE.Group(); // position + heading
   const tilt = new THREE.Group(); // falling over, tumbling through the air
   root.add(tilt);
-  const kid = Math.random() < 0.25;
-  const s = kid ? 0.7 : 0.9 + Math.random() * 0.15;
-  const body = new THREE.Group();
-  body.scale.setScalar(s);
+  const figure = pick(CROWD), s = figure.size;
+  const toon = new Toon(figure, null, false);
+  const body = new THREE.Group().add(toon.root);
   tilt.add(body);
-  const shirt = pick(SHIRT), skin = pick(SKIN), hair = pick(HAIR), pants = pick(PANTS);
-  const legs: THREE.Group[] = [];
   let wheels: THREE.Mesh[] = [];
   // The bike has its own place in the world, so it can fly off on its own in a crash.
   const bikeRoot = new THREE.Group();
@@ -152,49 +63,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   bikeRoot.add(bike);
   const BIKE_PIVOT = 0.5 * s;
 
-  // The animated figure (when the models are loaded): faces +x, feet at y = 0.
-  let figure: THREE.Object3D | null = null;
-  let mixer: THREE.AnimationMixer | null = null;
-  const actions = new Map<string, THREE.AnimationAction>();
-  let current = '';
-  if (kit) {
-    figure = cloneSkinned(pick(kit.figures));
-    figure.rotation.y = Math.PI / 2;
-    figure.scale.setScalar(1.75 / kit.height);
-    mixer = new THREE.AnimationMixer(figure);
-    for (const [name, clip] of kit.clips) {
-      const a = mixer.clipAction(clip);
-      a.play();
-      a.paused = true;
-      a.enabled = false;
-      actions.set(name, a);
-    }
-  }
-  /** Shows one animation frozen at a time (0..1 of the clip). */
-  const pose = (name: string, t: number) => {
-    const a = actions.get(name);
-    if (!a || !mixer) return;
-    if (current !== name) {
-      for (const b of actions.values()) b.enabled = b === a;
-      a.setEffectiveWeight(1);
-      current = name;
-    }
-    a.time = (((t % 1) + 1) % 1) * a.getClip().duration;
-    mixer.update(0);
-  };
-
-  if (kind === 'walker' && figure) {
-    body.add(figure);
-  } else if (kind === 'walker') {
-    const HIP = 0.85;
-    body.add(mesh(upperBody(HIP, shirt, skin, hair)));
-    for (const z of [-0.09, 0.09]) {
-      const l = leg(HIP, pants);
-      l.position.set(0, HIP, z);
-      body.add(l);
-      legs.push(l);
-    }
-  } else {
+  if (kind === 'cyclist') {
     // Dutch city bike: two wheels, frame, saddle, handlebar; rider sits upright.
     const color = pick(BIKE);
     const R = 0.34;
@@ -214,22 +83,6 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
       return w;
     });
     scene.add(bikeRoot);
-    if (figure) {
-      // Sitting on the saddle.
-      figure.position.set(RIDER_X, RIDER_Y, 0);
-      body.add(figure);
-    } else {
-      const HIP = 0.9;
-      const up = mesh(upperBody(HIP, shirt, skin, hair, true));
-      up.position.x = -0.18;
-      body.add(up);
-      for (const z of [-0.1, 0.1]) {
-        const l = leg(0.62, pants);
-        l.position.set(-0.18, HIP, z);
-        body.add(l);
-        legs.push(l);
-      }
-    }
   }
   // Dizzy stars circling the head while lying on the ground.
   const dizzy = new THREE.Group();
@@ -242,13 +95,12 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   }
   dizzy.visible = false;
   root.add(dizzy);
-  const emote = emoter(figure, body);
   const HEAD = (kind === 'walker' ? 1.57 : 1.62) * s; // head height when standing
   const PIVOT = 0.9 * s; // tumble around the middle of the body
   scene.add(root);
   const shadows = shadowSwitch([root, bikeRoot]);
   return {
-    sync(x, z, heading, phase, fallen, flight, size = 1, e = null) {
+    sync(x, z, heading, phase, fallen, flight, size = 1, e = null, gait = 'walk') {
       // Far away: hidden, and no animation work (unless flying after a crash).
       const d = distToViewer(x, z);
       const show = d < PEOPLE_HIDE || !!flight;
@@ -264,40 +116,17 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
         tilt.position.y = flight.y + PIVOT;
         tilt.rotation.z = -flight.spin;
         body.position.y = -PIVOT; // so the body turns around its middle
-        // Arms and legs flail.
-        if (figure) {
-          figure.position.set(0, 0, 0);
-          pose('fall', flight.spin / 4);
-        } else {
-          legs[0].rotation.z = Math.sin(flight.spin * 3) * 0.9;
-          legs[1].rotation.z = -Math.sin(flight.spin * 3) * 0.9;
-        }
+        toon.root.position.set(0, 0, 0);
+        toon.pose({ name: 'fall', t: flight.spin / 4 });
       } else {
         tilt.rotation.z = -fallen * (Math.PI / 2) * 0.95;
         tilt.position.y = fallen * 0.15 + (flight?.y ?? 0);
         body.position.y = 0;
-        if (figure) {
-          if (flight) {
-            figure.position.set(0, 0, 0);
-            pose('fall', 0.5);
-          } else if (kind === 'walker') pose('walk', phase / (2 * Math.PI));
-          else {
-            figure.position.set(RIDER_X, RIDER_Y, 0);
-            pose('sit', SIT_T);
-          }
-        } else if (kind === 'walker' || flight) {
-          const swing = Math.sin(phase) * 0.5 * (1 - fallen);
-          legs[0].rotation.z = flight ? 0.3 : swing;
-          legs[1].rotation.z = flight ? -0.2 : -swing;
-          if (!flight) body.position.y = Math.abs(Math.cos(phase)) * 0.03;
-        } else {
-          // Pedalling: legs go round with the cranks.
-          legs[0].rotation.z = 0.6 + Math.sin(phase) * 0.45;
-          legs[1].rotation.z = 0.6 - Math.sin(phase) * 0.45;
-        }
+        const seated = kind === 'cyclist' && !flight;
+        toon.root.position.set(seated ? RIDER_X * s : 0, seated ? RIDER_Y * s : 0, 0);
+        const move: Move = flight ? { name: 'fall', t: 0 } : seated ? { name: 'ride', crank: phase } : e ? { name: e.name === 'idle' ? 'idle' : 'talk', t: e.t } : { name: 'walk', phase, run: gait === 'jog' ? 0.6 : 0, skip: gait === 'skip' };
+        toon.pose(move, flight || !e || e.name === 'idle' ? null : e);
       }
-      if (e && !flight) pose('idle', e.t / 2);
-      emote(flight ? null : e);
       dizzy.visible = !!flight && fallen > 0.6;
       if (dizzy.visible) {
         dizzy.position.set(HEAD * 0.95, 0.45, 0);
@@ -327,12 +156,7 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
       }
     },
     dispose() {
-      // The figure shares its geometry with the loaded models: take it out before disposing.
-      if (figure) {
-        mixer!.stopAllAction();
-        mixer!.uncacheRoot(figure);
-        figure.removeFromParent();
-      }
+      toon.dispose(); // its shape is shared
       scene.remove(root);
       scene.remove(bikeRoot);
       for (const r of [root, bikeRoot])
@@ -344,65 +168,53 @@ export function makePersonVisual(scene: THREE.Scene, kind: PersonKind): PersonVi
   };
 }
 
-/** The player on foot (and other players on foot): one cheerful figure, always drawn. */
-export function makeHero(scene: THREE.Scene) {
-  const root = new THREE.Group();
-  let figure: THREE.Object3D | null = null, mixer: THREE.AnimationMixer | null = null;
-  let playing: THREE.AnimationAction | null = null;
-  let actFor = 2;
-  let worn: THREE.Object3D | null = null;
-  const actions = new Map<string, THREE.AnimationAction>();
-  if (kit) {
-    figure = cloneSkinned(kit.figures[1 % kit.figures.length]);
-    figure.rotation.y = Math.PI / 2;
-    figure.scale.setScalar(1.75 / kit.height);
-    root.add(new THREE.Group().add(figure));
-    mixer = new THREE.AnimationMixer(figure);
-    for (const [name, clip] of kit.clips) actions.set(name, mixer.clipAction(clip));
-  } else root.add(mesh(upperBody(0.85, 0xd94a3a, SKIN[0], HAIR[1])));
-  const block = figure ? null : (root.children[0] as THREE.Mesh);
+/** The player on foot (and other players, and the people indoors): always drawn. */
+export function makeHero(scene: THREE.Scene, id?: string) {
+  const toon = new Toon(id ? characterById(id) : pick(CROWD));
+  const root = new THREE.Group().add(toon.root);
   scene.add(root);
-  const emote = emoter(figure, root.children[0]);
-  let act: Emote | null = null;
+  let act: Emote | null = null, actFor = 2, clock = 0, phase = 0, pace = 0, still = 0, ride: Move['name'] | null = null, squash = 0, wasUp = false;
   return {
     root,
-    /** Puts clothes on (replacing what was worn). */
-    dress(clothes: THREE.Object3D) {
-      worn?.removeFromParent();
-      root.add((worn = clothes));
+    /** Become this character, in these clothes. */
+    dress(wear: Wear, who: string) {
+      toon.dress(characterById(who), wear);
     },
     /** Play a reaction for a few seconds. */
     emote(name: Emote['name'], seconds = 2.2) {
       act = { name, t: 0 };
       actFor = seconds;
     },
+    /** Sitting on a swing or slide; null = back on your feet. */
+    seat(on: 'swing' | 'slide' | 'sit' | null) {
+      ride = on;
+    },
     /** Feet at (x, y, z). */
     update(dt: number, x: number, y: number, z: number, heading: number, speed: number, airborne: boolean) {
       root.position.set(x, y, z);
       root.rotation.y = -heading;
-      const next = actions.get(airborne ? 'fall' : speed > 0.4 ? 'walk' : 'idle') ?? null;
-      if (next && next !== playing) {
-        playing?.fadeOut(0.15);
-        next.reset().fadeIn(0.15).play();
-        playing = next;
-      }
-      if (playing) playing.timeScale = !airborne && speed > 4 ? 1.9 : 1;
-      emote(null);
-      mixer?.update(dt);
-      if (act && ((act.t += dt) > actFor || speed > 0.4)) act = null;
-      emote(act);
+      clock += dt;
+      pace += (Math.abs(speed) - pace) * Math.min(1, dt * 14);
+      phase += (Math.sign(speed || 1) * pace * dt * Math.PI * 2) / stride(pace);
+      still = pace > 0.4 ? 0 : still + dt;
+      // A little squash on landing.
+      if (wasUp && !airborne) squash = 0.2;
+      wasUp = airborne;
+      squash = Math.max(0, squash - dt * 1.3);
+      root.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.5);
+      if (act && ((act.t += dt) > actFor || (pace > 1 && act.name !== 'throw'))) act = null;
+      const move: Move = ride ? { name: ride, t: clock } as Move : airborne ? { name: 'fall', t: clock } : pace > 0.4 ? { name: 'walk', phase, run: Math.max(0, Math.min(1, (pace - 5) / 6)) } : { name: 'idle', t: clock };
+      toon.pose(move, act);
     },
     dispose() {
-      mixer?.stopAllAction();
-      figure?.removeFromParent();
-      block?.geometry.dispose();
+      toon.dispose();
       scene.remove(root);
     },
   };
 }
 
-// Where the rider sits on the bike (tuned by eye), and which moment of the "sit" clip to show.
-const RIDER_X = -0.2, RIDER_Y = 0.62, SIT_T = 0.99;
+// Where the rider's feet would be for sitting on the bike.
+const RIDER_X = -0.2, RIDER_Y = 0.42;
 
 const WORDS = { nl: ['BOEM!', 'PATS!', 'KNAL!', 'OEPS!'], en: ['BAM!', 'POW!', 'BONK!', 'OOPS!'] };
 
