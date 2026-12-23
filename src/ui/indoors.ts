@@ -11,6 +11,7 @@ import type { Walker } from '../game/walker';
 import { makeHero } from '../art/peopleMeshes';
 import { makeRider } from '../art/eggMeshes';
 import { sound } from '../audio/sound';
+import { isKey } from '../game/keys';
 import { h, button, mathGate, toast, isOpen } from './ui';
 import { buildDoor, buildShop } from '../art/doorMeshes';
 import { bubble } from './talk';
@@ -43,7 +44,7 @@ export function indoors(d: Deps) {
   const box = bubble();
   const shopEl = h('div', { id: 'shop', class: 'hidden' });
   document.body.append(fade, useBtn, shopEl);
-  window.addEventListener('keydown', (e) => e.code === 'KeyE' && !e.repeat && inside && !isOpen() && !useBtn.classList.contains('hidden') && use());
+  window.addEventListener('keydown', (e) => isKey(e, 'use') && inside && !isOpen() && !useBtn.classList.contains('hidden') && use());
 
   // Doors on the walls outside: only the ones around you. The three shops are always there.
   interface Shown { group: THREE.Group; mark: THREE.Sprite; dispose?: () => void }

@@ -6,17 +6,17 @@ import { MAP_HALF_SIZE } from '../game/mapData';
 const SIZE = 170; // CSS pixels
 const RANGE = 170; // metres from the centre to the rim
 const K = 1; // background pixels per metre
-const ORANGE = '#ff8a1c';
+const ORANGE = '#ff7a00';
 
 interface Mark { x: number; z: number; yaw: number; kind: 'ramp' | 'loop' | 'track' }
 
 export class Minimap {
   readonly el: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private bg: HTMLCanvasElement;
+  readonly bg: HTMLCanvasElement;
   private marks: Mark[] = [];
   private tracks: [number, number][][] = [];
-  private spots: [number, number, string][] = [];
+  readonly spots: [number, number, string][] = [];
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   constructor(map: MapData) {
@@ -67,7 +67,7 @@ export class Minimap {
     g.beginPath();
     g.arc(R, R, R - d, 0, Math.PI * 2);
     g.clip();
-    g.fillStyle = '#3b4652';
+    g.fillStyle = '#8fd76a';
     g.fillRect(0, 0, 2 * R, 2 * R);
     g.setTransform(a, b, c, dd, e, f);
     g.drawImage(this.bg, -MAP_HALF_SIZE, -MAP_HALF_SIZE, 2 * MAP_HALF_SIZE, 2 * MAP_HALF_SIZE);
@@ -144,10 +144,10 @@ export class Minimap {
       g.stroke();
     }
 
-    // The car: a white arrow in the middle, pointing up.
-    g.fillStyle = '#fff';
-    g.strokeStyle = '#1d2330';
-    g.lineWidth = 1.5 * d;
+    // The car: a pink arrow in the middle, pointing up.
+    g.fillStyle = '#ff3d6e';
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2 * d;
     g.beginPath();
     g.moveTo(R, R - 8 * d);
     g.lineTo(R + 6 * d, R + 7 * d);
@@ -235,17 +235,17 @@ function drawBackground(map: MapData): HTMLCanvasElement {
     g.stroke();
   };
   g.lineJoin = g.lineCap = 'round';
-  g.fillStyle = '#4d5a52';
+  g.fillStyle = '#bfe88f';
   g.fillRect(0, 0, n, n);
-  for (const a of map.green) poly(a.pts, '#5d7d55');
-  for (const a of map.woods) poly(a.pts, '#4f7048');
-  for (const b of map.buildings) poly(b.pts, '#6f6a66');
-  for (const w of map.water) poly(w.pts, '#3f87c4');
-  for (const w of map.waterways) line(w.pts, Math.max(3, w.width), '#3f87c4');
-  for (const r of map.rails) line(r.pts, 4, '#8a7f74');
-  for (const r of map.roads) if (!r.drivable && r.kind !== 'cycleway') line(r.pts, 2, 'rgba(200,190,170,0.45)');
-  for (const r of map.roads) if (r.kind === 'cycleway') line(r.pts, 3, 'rgba(190,90,72,0.8)');
-  for (const r of map.roads) if (r.drivable) line(r.pts, Math.max(11, r.width + 4), '#1d2330');
-  for (const r of map.roads) if (r.drivable) line(r.pts, Math.max(8, r.width + 1), '#f2efe8');
+  for (const a of map.green) poly(a.pts, '#8fd76a');
+  for (const a of map.woods) poly(a.pts, '#5fbf62');
+  for (const b of map.buildings) poly(b.pts, '#ffc79a');
+  for (const w of map.water) poly(w.pts, '#3fb4ff');
+  for (const w of map.waterways) line(w.pts, Math.max(3, w.width), '#3fb4ff');
+  for (const r of map.rails) line(r.pts, 4, '#8d7fb8');
+  for (const r of map.roads) if (!r.drivable && r.kind !== 'cycleway') line(r.pts, 2, 'rgba(255,248,225,0.8)');
+  for (const r of map.roads) if (r.kind === 'cycleway') line(r.pts, 3, 'rgba(255,122,110,0.85)');
+  for (const r of map.roads) if (r.drivable) line(r.pts, Math.max(11, r.width + 4), '#5a6aa0');
+  for (const r of map.roads) if (r.drivable) line(r.pts, Math.max(8, r.width + 1), '#ffffff');
   return cv;
 }

@@ -64,16 +64,16 @@ export function openAlbum(p: Progress, onChange: () => void, onGuide: (track: nu
       }));
     });
     const close = modal(
-      h('h2', {}, t('album')),
+      h('h2', {}, `🥚 ${t('album')}`),
       h('p', {}, t('eggsFound', { n: p.eggsFound.length, total: EGGS.length })),
       h('p', { class: 'muted' }, t('albumHint')),
       grid,
       ...tracks,
       h('p', {}, t('spotsFound', { a: p.spots.length, b: SPOTS.length })),
-      h('div', { class: 'row' }, button(t('close_album'), () => {
+      h('div', { class: 'row foot' }, button(t('close_album'), () => {
         close();
         resolve();
-      }, 'primary')),
+      }, 'primary big esc')),
     );
   });
 }

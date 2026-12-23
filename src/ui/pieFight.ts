@@ -9,6 +9,7 @@ import { EYE } from '../game/walker';
 import type { Pt } from '../game/mapData';
 import type { Progress } from '../game/progress';
 import { sound } from '../audio/sound';
+import { isKey } from '../game/keys';
 import { h, button, toast, isOpen } from './ui';
 import type { Option } from './onFoot';
 
@@ -80,7 +81,7 @@ export function pieFight(d: Deps) {
   const stopBtn = button('✕', () => stop(), 'hidden');
   stopBtn.id = 'pie-stop';
   document.body.append(cream, throwBtn, stopBtn);
-  window.addEventListener('keydown', (e) => e.code === 'KeyF' && !e.repeat && !isOpen() && throwPie());
+  window.addEventListener('keydown', (e) => isKey(e, 'throw') && !isOpen() && throwPie());
 
   let count = 0, left = 0, score = 0, cooldown = 0, creamT = 0;
   const fighters = new Map<Person, { wait: number; duck: number }>();

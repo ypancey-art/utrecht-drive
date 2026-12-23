@@ -34,8 +34,12 @@ import { buildCarModel, loadCarAssets, disposeCarModel, type CarModel } from './
 import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW } from './art/lod';
 import { beam } from './art/markers';
 import { bakeShadows, buildSky, installToneCurve, look, SUN_DIR } from './art/look';
-import { t, getLang, setLang, onLangChange } from './i18n';
-import { isOpen, startScreen, mathGate, dialog, toast } from './ui/ui';
+import { t, getLang, setLang, onLangChange, gradeName } from './i18n';
+import { confetti, isOpen, mathGate, dialog, toast } from './ui/ui';
+import { chooseCharacter, keyScreen, startScreen, tiles, type Tile } from './ui/menu';
+import { skyUnlocked } from './game/skyTracks';
+import { openMap, type Place } from './ui/bigMap';
+import { KEYS, isKey, shortcut, type KeyId, type Situation } from './game/keys';
 import { openGarage } from './ui/garage';
 import { openAlbum } from './ui/album';
 import { skyRaces } from './ui/skyRace';
@@ -44,7 +48,7 @@ import { streetLife } from './ui/streetLife';
 import { onFoot } from './ui/onFoot';
 import { talking } from './ui/talk';
 import { pieFight } from './ui/pieFight';
-import { playFun } from './ui/playFun';
+import { SUPER, playFun } from './ui/playFun';
 import { indoors } from './ui/indoors';
 import { partyGames } from './ui/partyGames';
 import type { Msg } from './game/party';
@@ -775,24 +779,102 @@ async function start() {
     }
   };
 
-  const openMenu = () =>
+  /** Someone else from now on: on foot, on a bike and for the others you play with. */
+  function become(id: string) {
+    progress.who = id;
+    save();
+    dressedHero = null;
+    model.dress?.(progress.wear, progress.who);
+    room?.setInfo(myInfo());
+  }
+  /** Nothing going on that a new activity would spoil. */
+  const quiet = () => !jobs!.active && police.stars === 0 && !runner.active && !racing() && !occupied();
+  /** For the arrow: go and look at this place. */
+  const pointTo = (at: [number, number] | null) => {
+    if (!at) return;
+    guide = { where: at };
+    refreshMarkers();
+    toast(t('followArrow'), 2);
+  };
+  const whereAmI = () => {
+    const w = foot!.walker, c = car.body.translation(), q = car.body.rotation();
+    return w ? { x: w.x, z: w.z, heading: w.heading } : { x: c.x, z: c.z, heading: Math.atan2(2 * (q.x * q.z - q.w * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) };
+  };
+  const showMap = async () => {
+    const lang = getLang(), shops = SHOPS.map((_, i) => shopIcon(i));
+    const nameOf = (icon: string) => {
+      const job = JOB_KINDS.find((k) => JOB_ICONS[k] === icon), shop = shops.indexOf(icon);
+      return shop >= 0 ? SHOPS[shop].name : job ? t(`job_${job}`) : icon === '🏁' ? t('mapRace') : icon === '🏥' ? t('mapHospital') : t('getaway');
+    };
+    const places: Place[] = [
+      ...EGGS.filter((_, i) => progress.eggsFound.includes(i)).map((e) => ({ x: e.x, z: e.z, icon: '🥚', name: t('mapEgg') })),
+      ...fun.map(([x, z, icon]) => ({ x, z, icon, name: t(icon === '🥧' ? 'mapStall' : 'mapTrampoline'), minor: icon !== '🥧' && !SUPER.some((s) => s.x === x && s.z === z) })),
+      ...[0, 1, 2].filter((i) => skyUnlocked(progress, i)).map((i) => ({ x: skyRace.spot(i)[0], z: skyRace.spot(i)[1], icon: '🎢', name: t('raceName', { n: i + 1 }) })),
+      ...runner.missions.map((m) => ({ x: m.start[0], z: m.start[1], icon: progress.missionsDone.includes(m.def.id) ? '✅' : '⭐', name: m.def.title[lang] })),
+      ...minimap.spots.map(([x, z, icon]) => ({ x, z, icon, name: nameOf(icon) })),
+    ];
+    pointTo(await openMap(minimap.bg, places, whereAmI(), guide?.where ?? null));
+  };
+  type Choice = 'play' | 'mine' | 'room' | 'settings' | 'garage' | 'album' | 'who' | 'grade' | 'earn' | 'build' | 'stop' | 'nofavour' | 'jobs' | 'getaway' | 'chase' | 'mycar' | 'game' | 'together' | 'map' | 'house' | 'shop' | 'keys' | 'music' | 'sfx';
+  /** The menu: groups of tiles. Everything is at most two taps away. */
+  const pickFromMenu = async (): Promise<Choice | null> => {
+    const purse = document.createElement('div');
+    purse.className = 'purse';
+    purse.textContent = `🪙 ${progress.coins}  ⚡ ${progress.points}`;
+    for (;;) {
+      const group = await tiles<Choice>(t('menu'), [
+        ...(jobs!.active ? [{ icon: '🛑', label: t('jobStop').slice(2), value: 'stop', color: 'berry' } as Tile<Choice>] : occupied() ? [{ icon: '🛑', label: t('favourStop').slice(2), value: 'nofavour', color: 'berry' } as Tile<Choice>] : []),
+        ...(foot!.walker || borrowed ? [{ icon: '🚗', label: t('myCar'), value: 'mycar', color: 'sky', key: 'myCar' } as Tile<Choice>] : []),
+        { icon: '🎮', label: t('groupPlay'), value: 'play', color: 'sun' },
+        { icon: '🗺️', label: t('map'), value: 'map', color: 'mint', key: 'map' },
+        { icon: '🏗️', label: t('groupBuild'), value: 'build', color: 'tang' },
+        { icon: '🎒', label: t('groupMine'), value: 'mine', color: 'berry' },
+        { icon: '👫', label: t('together').slice(2).trim(), value: room ? 'room' : 'together', color: 'grape', note: room ? room.code : undefined },
+        { icon: '⚙️', label: t('groupSettings'), value: 'settings', color: 'sky' },
+      ], `▶ ${t('resume')}`, purse);
+      let inside: Choice | null = group;
+      if (group === 'play')
+        inside = await tiles<Choice>(`🎮 ${t('groupPlay')}`, [
+          ...(jobs!.active ? [] : [{ icon: '🚕', label: t('jobs'), value: 'jobs', color: 'sun', key: 'jobs' }, { icon: '💰', label: t('getaway'), value: 'getaway', color: 'tang' }] as Tile<Choice>[]),
+          { icon: '🚪', label: t('visitHouse'), value: 'house', color: 'leaf' },
+          { icon: '🛍️', label: t('toShop'), value: 'shop', color: 'berry' },
+          { icon: '🧮', label: t('earnShort'), value: 'earn', color: 'mint' },
+          ...(jobs!.active || runner.active ? [] : [{ icon: '🚨', label: t('startChase').slice(2).trim(), value: 'chase', color: 'sky' }] as Tile<Choice>[]),
+        ], `◀ ${t('menuBack')}`);
+      else if (group === 'mine')
+        inside = await tiles<Choice>(`🎒 ${t('groupMine')}`, [
+          { icon: '🏎️', label: t('garage'), value: 'garage', color: 'sky', key: 'garage' },
+          { icon: '🥚', label: t('album'), value: 'album', color: 'leaf', key: 'album' },
+          { icon: '🧒', label: t('whoAmI'), value: 'who', color: 'sun' },
+          { icon: '🎩', label: t('clothesShop'), value: 'shop', color: 'berry' },
+        ], `◀ ${t('menuBack')}`);
+      else if (group === 'room')
+        inside = await tiles<Choice>(`👫 ${room?.code ?? ''}`, [
+          { icon: '🎲', label: t('playGameBtn').slice(2).trim(), value: 'game', color: 'sun' },
+          { icon: '👋', label: t('leaveRoom', { code: room?.code ?? '' }), value: 'together', color: 'berry' },
+        ], `◀ ${t('menuBack')}`);
+      else if (group === 'settings')
+        inside = await tiles<Choice>(`⚙️ ${t('groupSettings')}`, [
+          { icon: '🎓', label: t('gradeAndLanguage'), value: 'grade', color: 'sun', note: progress.grade ? gradeName(progress.grade) : undefined },
+          { icon: sound.musicOn ? '🎵' : '🔕', label: t(sound.musicOn ? 'musicOn' : 'musicOff'), value: 'music', color: 'grape', key: 'music' },
+          { icon: sound.sfxOn ? '🔊' : '🔇', label: t(sound.sfxOn ? 'sfxOn' : 'sfxOff'), value: 'sfx', color: 'mint', key: 'sfx' },
+          ...(document.body.classList.contains('touch-device') ? [] : [{ icon: '⌨️', label: t('keysTitle'), value: 'keys', color: 'sky', key: 'help' }] as Tile<Choice>[]),
+        ], `◀ ${t('menuBack')}`);
+      if (inside === 'music' || inside === 'sfx') {
+        if (inside === 'music') sound.toggleMusic();
+        else sound.toggleSfx();
+        soundIcons();
+        continue;
+      }
+      if (group === null || inside !== null) return inside;
+    }
+  };
+  const openMenu = (straight: Choice | null = null) =>
     !skyRace.racing && flow(async () => {
-      const choice = await dialog(t('menu'), '', [
-        { label: t('resume'), value: 'resume', primary: true },
-        { label: t('garage'), value: 'garage' },
-        { label: t('album'), value: 'album' },
-        { label: t('changeGrade'), value: 'grade' },
-        { label: t('earnCoins'), value: 'earn' },
-        { label: t('build'), value: 'build' },
-        ...(jobs!.active
-          ? [{ label: t('jobStop'), value: 'stop' }]
-          : [...(occupied() ? [{ label: t('favourStop'), value: 'nofavour' }] : []), { label: t('jobs'), value: 'jobs' }, { label: t('getaway'), value: 'getaway' }, ...(runner.active ? [] : [{ label: t('startChase'), value: 'chase' }])]),
-        ...(foot!.walker || borrowed ? [{ label: t('callCar'), value: 'mycar' }] : []),
-        ...(room ? [{ label: t('playGameBtn'), value: 'game' }] : []),
-        { label: room ? t('leaveRoom', { code: room.code }) : t('together'), value: 'together' },
-      ]);
-      if (!['resume', 'album', 'grade', 'earn'].includes(choice as string)) house!.leave();
-      if (['mycar', 'garage', 'chase', 'jobs', 'getaway'].includes(choice as string)) games!.quit();
+      const choice = straight ?? (await pickFromMenu());
+      if (!choice) return;
+      if (!['album', 'grade', 'earn', 'who', 'keys'].includes(choice)) house!.leave();
+      if (['mycar', 'garage', 'chase', 'jobs', 'getaway'].includes(choice)) games!.quit();
       if (choice === 'jobs' || choice === 'getaway') (talk!.cancel(), party!.stop()); // one thing at a time
       if (choice === 'game') await games!.choose();
       if (choice === 'mycar') callCar();
@@ -869,12 +951,28 @@ async function start() {
       } else if (choice === 'together') {
         if (room) leaveRoom();
         else await playTogether();
-      } else if (choice === 'grade') {
-        progress.grade = await startScreen(progress.grade);
+      } else if (choice === 'map') await showMap();
+      else if (choice === 'house' || choice === 'shop') {
+        const at = whereAmI();
+        pointTo(house!.find(at.x, at.z, choice === 'shop'));
+      } else if (choice === 'keys') await keyScreen();
+      else if (choice === 'who') await chooseCharacter(progress.who, become);
+      else if (choice === 'grade') {
+        progress.grade = await startScreen(progress.grade, null);
         save();
       }
     });
-  $('menu-btn').addEventListener('click', openMenu);
+  // The coins hop when you get some.
+  let purseWas = progress.coins;
+  new MutationObserver(() => {
+    if (progress.coins > purseWas) {
+      coinsEl.classList.remove('bump');
+      void coinsEl.offsetWidth; // start again
+      coinsEl.classList.add('bump');
+    }
+    purseWas = progress.coins;
+  }).observe(coinsEl, { childList: true, characterData: true, subtree: true });
+  $('menu-btn').addEventListener('click', () => ($('menu-btn').blur(), openMenu()));
   const musicBtn = $('music-btn'), sfxBtn = $('sfx-btn');
   const soundIcons = () => {
     musicBtn.style.opacity = sound.musicOn ? '1' : '0.45';
@@ -886,9 +984,70 @@ async function start() {
 
   const input = new Input($('touch'));
   input.onReset = () => !isOpen() && (house!.active ? house!.leave() : foot!.walker ? foot!.stop() : skyRace.racing ? skyRace.reset() : streetRace!.racing ? streetRace!.reset() : spawn());
+  // --- Shortcuts (the table is in game/keys.ts) ---
+  let view = 0; // 0 behind, 1 far behind, 2 on the bonnet
+  try {
+    view = Math.max(0, ['near', 'far', 'bonnet'].indexOf(localStorage.getItem('camera') ?? ''));
+  } catch {
+    /* storage unavailable */
+  }
+  let lookBack = false;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const situation = (): Situation => (house!.active ? 'inside' : foot!.walker ? 'foot' : onBicycle() ? 'bike' : 'car');
+  const honk = () => {
+    const at = whereAmI();
+    if (foot!.walker) (foot!.hero?.emote('wave', 1.2), sound.boing(1.6));
+    else if (onBicycle()) sound.bell();
+    else sound.horn();
+    people.startle(at.x, at.z, at.heading, foot!.walker ? 8 : 24);
+  };
+  /** Wave, and whoever is near waves back. */
+  const greet = () => {
+    const w = foot!.walker!, p = people.nearest(w.x, w.z, 12, 'walker');
+    foot!.hero?.emote('wave', 1.6);
+    if (!p || p.held || p.hop) return;
+    people.hold(p, [w.x, w.z]);
+    p.emote = { name: 'wave', t: 0 };
+    window.setTimeout(() => p.emote?.name === 'wave' && people.release(p), 1700);
+  };
+  const doKey: Partial<Record<KeyId, () => void>> = {
+    horn: honk,
+    camera: () => {
+      view = (view + 1) % 3;
+      try {
+        localStorage.setItem('camera', ['near', 'far', 'bonnet'][view]);
+      } catch {
+        /* storage unavailable */
+      }
+      toast(t(`camera${view}` as 'camera0'), 1.2);
+    },
+    lookBack: () => (lookBack = true),
+    throw: () => !party!.busy && !party!.count && !games?.busy && greet(), // (with a pie: the pie fight listens itself)
+    talk: () => {
+      const o = talk!.option(foot!.walker!);
+      if (o && !games?.busy) o.act();
+      else greet();
+    },
+    map: () => openMenu('map'),
+    garage: () => (quiet() ? openMenu('garage') : toast(t('keyFinish'), 2)),
+    album: () => openMenu('album'),
+    jobs: () => (quiet() ? openMenu('jobs') : toast(t('keyFinish'), 2)),
+    myCar: () => (!foot!.walker && !borrowed ? toast(t('keyInCar'), 2) : quiet() ? openMenu('mycar') : toast(t('keyFinish'), 2)),
+    pause: () => openMenu(),
+    music: () => (sound.toggleMusic(), soundIcons(), toast(t(sound.musicOn ? 'musicOn' : 'musicOff'), 1.2)),
+    sfx: () => (sound.toggleSfx(), soundIcons(), toast(t(sound.sfxOn ? 'sfxOn' : 'sfxOff'), 1.2)),
+    help: () => openMenu('keys'),
+  };
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyM' && !isOpen()) openMenu();
+    const id = shortcut(e, situation(), isOpen() || busy);
+    if (id && doKey[id]) {
+      e.preventDefault();
+      if (skyRace.racing && ['map', 'garage', 'album', 'jobs', 'myCar', 'pause', 'help'].includes(id)) toast(t('keyFinish'), 2);
+      else doKey[id]!();
+    } else if (!id && !isOpen() && !busy && KEYS.some((k) => !k.place && isKey(e, k.id))) toast(t('keyNotHere'), 1.5);
   });
+  window.addEventListener('keyup', (e) => e.key.toLowerCase() === 'v' || e.code === 'KeyV' ? (lookBack = false) : undefined);
+  window.addEventListener('blur', () => (lookBack = false));
 
   // --- Resize ---
   const resize = () => {
@@ -948,7 +1107,8 @@ async function start() {
     if (!animal) return;
     save();
     showRider();
-    sound.coin();
+    sound.fanfare();
+    confetti();
     toast(t('hatched', { name: t(`animal_${animal}`) }), 3);
   };
   const landJump = (cp: { x: number; y: number; z: number }, upY: number) => {
@@ -1185,7 +1345,8 @@ async function start() {
       } else if (res === 'complete' && before) {
         const reward = MISSION_SIZE[before.def.size].reward;
         progress.coins += reward;
-        sound.coin();
+        sound.fanfare();
+        confetti();
         if (!progress.missionsDone.includes(before.def.id)) progress.missionsDone.push(before.def.id);
         save();
         toast(t('complete', { n: reward }), 2.5);
@@ -1263,14 +1424,16 @@ async function start() {
     camFwd.lerp(fwd, 1 - Math.exp(-dt * 5));
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
-    const camY = p.y + (walker ? 2.6 : 4);
-    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9);
+    const far = view === 1 ? 1.6 : 1, bonnet = view === 2 && !walker && !skyRace.racing, way = lookBack ? -1 : 1;
+    const camY = p.y + (walker ? 2.6 : 4) * far;
+    camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, way * far * (walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9));
     camera.position.copy(camPos);
     viewer.x = p.x;
     viewer.z = p.z;
     // Keep the camera out of bridges, tunnels and walls: below any ceiling over the car, and in
     // front of anything solid between the car and the camera (only static things count).
-    {
+    if (bonnet) camera.position.set(p.x, p.y + (car.bike ? 1.25 : 0.95), p.z).addScaledVector(fwd, car.bike ? 0.45 : 0.75);
+    else {
       const head = { x: p.x, y: p.y + 1.2, z: p.z };
       const solid = (c: RAPIER.Collider) => c.shape.type !== RAPIER.ShapeType.Cylinder && !c.isSensor(); // not trees, lamp posts, track posts
       const cast = (d: { x: number; y: number; z: number }, max: number) =>
@@ -1293,7 +1456,14 @@ async function start() {
       camera.position.z += (Math.random() - 0.5) * shake;
       shake *= Math.exp(-dt * 5);
     }
-    lookAt.set(p.x, p.y + 1, p.z).addScaledVector(fwd, 3);
+    if (bonnet) lookAt.copy(camera.position).addScaledVector(fwd, 10 * way).setY(camera.position.y - 0.5);
+    else lookAt.set(p.x, p.y + 1, p.z).addScaledVector(fwd, 3 * way);
+    // While you choose who you are, the city turns slowly round your car.
+    if (document.body.classList.contains('starting') && !calm) {
+      const a = now / 9000;
+      camera.position.set(p.x + Math.cos(a) * 15, p.y + 7, p.z + Math.sin(a) * 15);
+      lookAt.set(p.x, p.y + 1.5, p.z);
+    }
     camera.lookAt(lookAt);
     crashFx.update(dt, camera);
     sun.position.set(p.x, 0, p.z).addScaledVector(SUN_DIR, 150);
@@ -1349,7 +1519,8 @@ async function start() {
     decor.update(now / 1000, p.x, p.z);
     frameNo++;
     if (frameNo % 2 === 0 || firstFrame) renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, camera);
+    // Behind a screen the city stands still: a weaker computer draws it less often.
+    if (!paused || !weak || frameNo % 4 === 0 || firstFrame) renderer.render(scene, camera);
     // Dynamic resolution: if frames are slow for a while, draw fewer pixels (and more again when fast).
     frameAvg = frameAvg * 0.95 + dt * 1000 * 0.05;
     if (now - lastResize > 2000) {
@@ -1416,7 +1587,7 @@ async function start() {
   // First visit: choose language and grade.
   if (!progress.grade) {
     flow(async () => {
-      progress.grade = await startScreen(null);
+      progress.grade = await startScreen(null, { id: progress.who, pick: become });
       save();
     });
   }

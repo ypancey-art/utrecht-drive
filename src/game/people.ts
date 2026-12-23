@@ -55,6 +55,7 @@ export interface Person {
   face?: Pt; // what a held person looks at
   emote?: Emote | null;
   gait?: Gait;
+  hop?: { t: number; k: number; dx: number; dz: number }; // jumping aside for a horn
   quest?: boolean; // has a small favour to ask (marked "!")
 }
 
@@ -107,6 +108,7 @@ export class People {
         p.down -= dt;
         if (p.crash) this.fly(p, dt);
       } else {
+        if (p.hop) this.aside(p, dt);
         this.walk(p, dt);
         // Hit by the player's car?
         if (Math.abs(carSpeed) > 2.5 && Math.hypot(p.x - px, p.z - pz) < HIT_RANGE) this.hit(p, Math.abs(carSpeed), carHeading);
@@ -118,6 +120,29 @@ export class People {
       p.visual.sync(p.x, p.z, c ? p.fallDir : p.heading, p.phase, fallen,
         c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p), p.emote ?? (p.held ? STILL : null), p.gait);
     }
+  }
+
+  /** A horn or a bell: whoever walks close by, in front of you, jumps and hops aside. */
+  startle(x: number, z: number, heading: number, r = 20) {
+    const fx = Math.cos(heading), fz = Math.sin(heading);
+    let n = 0;
+    for (const p of this.list) {
+      const dx = p.x - x, dz = p.z - z, ahead = dx * fx + dz * fz, side = -dx * fz + dz * fx;
+      if (p.kind !== 'walker' || p.held || p.down > 0 || p.hop || Math.hypot(dx, dz) > r || ahead < -4 || Math.abs(side) > 7) continue;
+      const away = side < 0 ? -1 : 1;
+      p.hop = { t: 0, k: 0, dx: -fz * away, dz: fx * away };
+      p.emote = { name: 'yes', t: 0 };
+      n++;
+    }
+    return n;
+  }
+
+  private aside(p: Person, dt: number) {
+    const h = p.hop!;
+    h.t += dt;
+    if (h.t > 0.6 && p.emote?.name === 'yes') p.emote = null;
+    h.k = 1.8 * Math.max(0, Math.min(1, h.t * 5, (2.2 - h.t) * 1.5)); // quickly aside, slowly back
+    if (h.t > 2.2) p.hop = undefined;
   }
 
   private hit(p: Person, speed: number, carHeading: number) {
@@ -205,7 +230,7 @@ export class People {
 
   /** Carry on as before. */
   release(p: Person) {
-    Object.assign(p, { held: false, face: undefined, emote: null, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
+    Object.assign(p, { held: false, face: undefined, emote: null, hop: undefined, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
   }
 
   /** The nearest person standing or walking within r metres. */
@@ -315,7 +340,7 @@ export class People {
     const to = p.path[0] ?? [p.lx + Math.cos(p.heading), p.lz + Math.sin(p.heading)];
     const sx = to[0] - p.from[0], sz = to[1] - p.from[1], sl = Math.hypot(sx, sz) || 1;
     const side = p.leaving || p.home ? 0 : p.side; // straight to or from the wall
-    const wx = p.lx - (sz / sl) * side, wz = p.lz + (sx / sl) * side;
+    const hop = p.hop, wx = p.lx - (sz / sl) * side + (hop ? hop.dx * hop.k : 0), wz = p.lz + (sx / sl) * side + (hop ? hop.dz * hop.k : 0);
     const k = Math.min(1, dt * 5);
     const mx = (wx - p.x) * k, mz = (wz - p.z) * k;
     p.x += mx;

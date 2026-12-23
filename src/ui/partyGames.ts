@@ -7,6 +7,7 @@ import { Pies, aim, STACK, MAX_PIES, type Target } from '../game/pies';
 import { EYE, type Walker } from '../game/walker';
 import type { Progress } from '../game/progress';
 import { sound } from '../audio/sound';
+import { isKey } from '../game/keys';
 import { h, button, toast, dialog, isOpen } from './ui';
 import { bubble } from './talk';
 
@@ -40,7 +41,7 @@ export function partyGames(d: Deps) {
   const creamEl = h('div', { id: 'cream' });
   bar.addEventListener('click', () => party?.quit());
   document.body.append(bar, cover, throwBtn, creamEl);
-  window.addEventListener('keydown', (e) => e.code === 'KeyF' && !e.repeat && !isOpen() && throwPie());
+  window.addEventListener('keydown', (e) => isKey(e, 'throw') && !isOpen() && throwPie());
 
   const marker = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 10).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xff2d2d }));
   marker.visible = false;

@@ -14,6 +14,7 @@ import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels'
 import { groundOffset } from '../game/car';
 import { makeHero } from '../art/peopleMeshes';
 import { sound } from '../audio/sound';
+import { isKey } from '../game/keys';
 import { button, toast, isOpen } from './ui';
 
 /** Something the button can do here: how far away it is, what it says and what happens. */
@@ -66,7 +67,7 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
   btn.className = 'hidden';
   document.body.append(btn);
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyE' && !e.repeat && !btn.classList.contains('hidden') && !isOpen()) act();
+    if (isKey(e, 'use') && !btn.classList.contains('hidden') && !isOpen()) act();
   });
   let shift = false;
   window.addEventListener('keydown', (e) => e.key === 'Shift' && (shift = true));

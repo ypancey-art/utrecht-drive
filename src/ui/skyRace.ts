@@ -10,7 +10,7 @@ import { addTrackPhysics } from '../game/mapPhysics';
 import { buildTrack } from '../art/loopMeshes';
 import { beam } from '../art/markers';
 import { sound } from '../audio/sound';
-import { h, button, dialog, toast } from './ui';
+import { confetti, h, button, dialog, toast } from './ui';
 
 export const MEDALS = ['', '🥉', '🥈', '🥇'];
 export const fmtRace = (s: number) => s.toFixed(1);
@@ -97,7 +97,8 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
     flow(async () => {
       const i = number, coins = finishRace(progress, i, time), m = medal(i, time);
       save();
-      sound.coin();
+      sound.fanfare();
+      confetti();
       const again = await dialog(`🏁 ${fmtRace(time)} s ${MEDALS[m]}`, coins ? t('raceCoins', { n: coins }) : t('raceWell'),
         [{ label: t('raceStreet'), value: false }, { label: t('raceAgain'), value: true, primary: true }]);
       if (again) start(i);

@@ -41,7 +41,7 @@ export function togetherScreen(nick: Nick): Promise<TogetherChoice> {
       h('div', { class: 'row' }, button(t('hostRoom'), () => done({ kind: 'host', nick }), 'primary')),
       h('h3', {}, t('joinRoom')),
       h('div', { class: 'row' }, code, joinBtn),
-      h('div', { class: 'row' }, button(t('close'), () => done(null))),
+      h('div', { class: 'row foot' }, button(t('close'), () => done(null), 'big esc')),
     );
     function done(c: TogetherChoice) {
       close();

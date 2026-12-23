@@ -11,7 +11,7 @@ import { beam } from '../art/markers';
 import { emoji } from '../art/jobMeshes';
 import { railCar } from '../art/railCar';
 import { sound } from '../audio/sound';
-import { h, button, dialog, toast } from './ui';
+import { confetti, h, button, dialog, toast } from './ui';
 
 interface Deps {
   scene: THREE.Scene;
@@ -114,7 +114,7 @@ export function streetRaces({ scene, world, graph, progress, car, save, flow, on
       const i = race!.index, place = race!.place, coins = finishStreetRace(progress, i, place);
       done = true;
       save();
-      if (coins) sound.coin();
+      if (place === 1 || coins) (sound.fanfare(), confetti());
       const again = await dialog(`🏁 ${PLACES[place]} ${t(`place_${place}` as TextKey)}`, coins ? t('raceCoins', { n: coins }) : t('streetTry'),
         [{ label: t('raceStreet'), value: false }, { label: t('raceAgain'), value: true, primary: true }]);
       if (again) start(i);

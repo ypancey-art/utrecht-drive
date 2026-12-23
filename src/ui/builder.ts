@@ -2,9 +2,10 @@
 import { t, getLang } from '../i18n';
 import type { BuildItem } from '../game/builder';
 import type { Progress } from '../game/progress';
-import { h, button, modal, mathGate, toast } from './ui';
+import { sound } from '../audio/sound';
+import { h, button, confetti, modal, mathGate, toast } from './ui';
 
-const ICON: Record<BuildItem['kind'], string> = { ramps: '🟨', loop: '➰', track: '🏁' };
+const ICON: Record<BuildItem['kind'], string> = { ramps: '🛹', loop: '➰', track: '🏁' };
 
 /**
  * Shows the list. Resolves with the item the player wants to drive to (just built, or chosen
@@ -37,6 +38,8 @@ export function openBuilder(p: Progress, items: BuildItem[], onBuild: (item: Bui
               p.built.push(it.id);
               onBuild(it);
               toast(t('builtNow'), 2);
+              confetti();
+              sound.fanfare();
               resolve(it);
             } else render();
           }, p.coins >= it.coins && p.points >= it.points ? 'primary' : '');
@@ -46,10 +49,10 @@ export function openBuilder(p: Progress, items: BuildItem[], onBuild: (item: Bui
           action);
       });
       close = modal(
-        h('div', { class: 'garage-head' }, h('h2', {}, t('buildTitle')), h('div', { class: 'coins-big' }, `🪙 ${p.coins} · ⚡ ${p.points}`)),
+        h('div', { class: 'garage-head' }, h('h2', {}, `🏗️ ${t('buildTitle')}`), h('div', { class: 'coins-big' }, `🪙 ${p.coins} · ⚡ ${p.points}`)),
         h('p', { class: 'muted' }, t('buildIntro')),
         h('div', { class: 'build-list' }, ...rows),
-        h('div', { class: 'row' }, button(t('close'), () => done(null), 'primary')),
+        h('div', { class: 'row foot' }, button(t('close'), () => done(null), 'primary big esc')),
       );
     };
     render();
