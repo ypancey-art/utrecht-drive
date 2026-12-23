@@ -261,6 +261,10 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - **Menus**: `src/ui/menu.ts` (tiles, start screen, characters, key overview), `src/ui/bigMap.ts`, looks in `src/theme.css` (positions stay in `style.css`). A button with class `esc` is what Escape does.
 - **Keys**: one table in `src/game/keys.ts`, used by the code, the overview (F1 or ?) and the letters on the tiles. Add a key there; `tests/keys.test.ts` checks for clashes.
 
+## Lively streets (2026-12-23)
+- `src/game/pavements.ts`: people also walk on pavements (42% of street points had almost no footpath within 40 m). `People.want` = passers-by to keep within 40 m; `steer()` brings them from nearby doors or out of sight, `fill()` after a start or teleport. Cap still 40 (touch 20)
+- Groups that always hang around: `src/game/gatherings.ts`. Pie fights: people run in along the paths, topped up to 6. Tests: `tests/crowd.test.ts`
+
 ## In progress / next
 - PR for branch `people-and-bicycles`
 - Not tried by hand: how the races and walking feel to a child, play-together with someone on foot

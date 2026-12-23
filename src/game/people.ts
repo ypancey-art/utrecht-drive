@@ -5,7 +5,7 @@
 // kids' game), but it counts as an accident. A cyclist's bike flies off on its own.
 import type { RoadGraph } from './roadGraph';
 import type { Pt } from './mapData';
-import { JOG, JOGGERS, RIDE, SKIPPERS, STROLL } from './speeds';
+import { HURRY, JOG, JOGGERS, RIDE, SKIPPERS, STROLL } from './speeds';
 
 export type PersonKind = 'walker' | 'cyclist';
 
@@ -19,7 +19,7 @@ export interface Flight {
 }
 
 /** A reaction played by a person (or the player): t = seconds since it began. */
-export interface Emote { name: 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'throw' | 'duck' | 'idle'; t: number }
+export interface Emote { name: 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'throw' | 'duck' | 'eat' | 'idle'; t: number }
 
 export interface PersonVisual {
   /** x, z, heading (radians, 0 = +x), walk phase, fallen 0..1, flying (when in the air or crashed) */
@@ -57,7 +57,22 @@ export interface Person {
   gait?: Gait;
   hop?: { t: number; k: number; dx: number; dz: number }; // jumping aside for a horn
   quest?: boolean; // has a small favour to ask (marked "!")
+  running?: boolean; // hurrying to the player (a pie fight): never recycled, waits at the end of the way
+  calm?: { speed: number; gait?: Gait }; // how they walked before they hurried
+  spot?: Hangout; // hangs around here, at this place in the group
+  slot?: Pt;
+  beat?: number; // seconds until the next gesture
 }
+
+/** Where a small group always hangs around: at a cake stall, a shop, the station, a playground. */
+export interface Hangout { x: number; z: number; mood: 'cake' | 'chat' | 'play'; slots: Pt[] }
+const GESTURES: Record<Hangout['mood'], Emote['name'][]> = {
+  cake: ['eat', 'eat', 'eat', 'wave', 'laugh', 'yes'],
+  chat: ['laugh', 'wave', 'idle', 'idle'],
+  play: ['yes', 'yes', 'dance', 'laugh', 'wave'],
+};
+const GROUP_IN = 115, GROUP_OUT = 130; // m: a group is there from here on (people are drawn up to 80 m)
+const CUT = 30; // m: moved further than this at once = a new place, with people already about
 
 const STILL: Emote = { name: 'idle', t: 0 };
 const G = 14; // a bit more than real gravity: snappier, cartoonier arcs
@@ -78,6 +93,15 @@ export class People {
   private makeVisual: (kind: PersonKind) => PersonVisual;
   private door: (x: number, z: number) => Pt | null;
   max: number;
+  /** How many walkers there should be close to the player (within about 40 m). */
+  want: number;
+  hangouts: Hangout[] = [];
+  /** Straight walk possible / nothing in the way to see it (see Doors). */
+  open: (ax: number, az: number, bx: number, bz: number) => boolean = () => true;
+  sees: (ax: number, az: number, bx: number, bz: number) => boolean = () => true;
+  private was: Pt | null = null;
+  private groupTimer = 0;
+  private at = { x: 0, z: 0, heading: 0, speed: 0, foot: false };
   /** Called when the player hits someone (strength 0..1, where it happened). */
   onHit: (strength: number, x: number, z: number) => void = () => {};
 
@@ -87,19 +111,33 @@ export class People {
     this.bikeGraph = bikeGraph;
     this.makeVisual = makeVisual;
     this.max = max;
+    this.want = Math.min(12, Math.ceil(max * 0.35));
   }
 
-  update(dt: number, px: number, pz: number, carSpeed: number, carHeading: number) {
-    this.spawnTimer -= dt;
-    if (this.list.length < this.max && this.spawnTimer <= 0) {
-      this.spawnTimer = 0.15;
-      this.spawn(px, pz, carHeading, Math.random() < 0.35 ? 'cyclist' : 'walker');
+  /** foot: the player walks (fewer cyclists, everybody closer by). */
+  update(dt: number, px: number, pz: number, carSpeed: number, carHeading: number, foot = false) {
+    this.at = { x: px, z: pz, heading: carHeading, speed: Math.abs(carSpeed), foot };
+    if (!this.was || Math.hypot(px - this.was[0], pz - this.was[1]) > CUT) this.fill();
+    this.was = [px, pz];
+    if ((this.groupTimer -= dt) <= 0) {
+      this.groupTimer = 0.3;
+      this.groups(false);
     }
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0) {
+      this.spawnTimer = 0.12;
+      this.steer();
+    }
+    const keep = foot ? 91 : 125;
     for (const p of [...this.list]) {
       // Far away (they are not drawn there), or gone in through a wall.
-      if (!p.held && (Math.hypot(p.x - px, p.z - pz) > 190 || (p.home && !p.path.length))) {
-        this.remove(p);
-        continue;
+      if (!p.held && !p.running) {
+        const d = Math.hypot(p.x - px, p.z - pz);
+        const far = p.spot ? d > GROUP_OUT + 20 : d > (p.quest || p.kind === 'cyclist' ? 160 : keep) || (this.at.speed > 6 && d > 45 && !p.quest && unseen(p.x, p.z, px, pz, carHeading));
+        if (far || (p.home && !p.path.length)) {
+          this.remove(p);
+          continue;
+        }
       }
       if (p.emote) p.emote.t += dt;
       if (p.held) {
@@ -109,7 +147,8 @@ export class People {
         if (p.crash) this.fly(p, dt);
       } else {
         if (p.hop) this.aside(p, dt);
-        this.walk(p, dt);
+        if (p.spot && !p.running && !p.path.length) this.hangAround(p, dt);
+        else this.walk(p, dt);
         // Hit by the player's car?
         if (Math.abs(carSpeed) > 2.5 && Math.hypot(p.x - px, p.z - pz) < HIT_RANGE) this.hit(p, Math.abs(carSpeed), carHeading);
       }
@@ -118,7 +157,7 @@ export class People {
       // Lying down after landing; standing up again in the last half second.
       const fallen = c ? (c.landed ? Math.min(1, p.down * 2) : 0) : 0;
       p.visual.sync(p.x, p.z, c ? p.fallDir : p.heading, p.phase, fallen,
-        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p), p.emote ?? (p.held ? STILL : null), p.gait);
+        c ? { y: c.y, spin: c.landed ? 0 : c.spin, bike: c.bike && { x: c.bike.x, y: c.bike.y, z: c.bike.z, spin: c.bike.spin, heading: c.bike.heading, rest: !!c.bike.rest } } : null, this.size(p), p.emote ?? (p.held || ((p.spot || p.running) && !p.path.length) ? STILL : null), p.gait);
     }
   }
 
@@ -230,7 +269,52 @@ export class People {
 
   /** Carry on as before. */
   release(p: Person) {
-    Object.assign(p, { held: false, face: undefined, emote: null, hop: undefined, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
+    Object.assign(p, { held: false, running: false, face: undefined, emote: null, hop: undefined, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
+    if (p.calm) (p.speed = p.calm.speed || STROLL), (p.gait = p.calm.gait), (p.calm = undefined), (p.path = []);
+  }
+
+  /** Hurry along the paths to somewhere (the player); stands and waits at the end. */
+  run(p: Person, to: Pt) {
+    const g = this.walkGraph;
+    // From the end of the bit of path they are on, so never straight through a wall.
+    const start: Pt = p.home ? p.from : p.path[0] ?? [p.lx, p.lz];
+    if (p.home) p.path = [];
+    const n = g.nearest(start[0], start[1]);
+    if (n < 0) return;
+    const goals = g.around(to[0], to[1], 0, 30).filter((i) => g.piece(i) === g.piece(n));
+    const off = (i: number) => Math.hypot(g.pts[i][0] - to[0], g.pts[i][1] - to[1]);
+    const way = goals.length ? g.route(n, goals.reduce((a, b) => (off(a) < off(b) ? a : b))) : [];
+    p.calm ??= { speed: p.speed, gait: p.gait };
+    Object.assign(p, { held: false, running: true, home: false, face: undefined, speed: HURRY, gait: 'jog' });
+    if (!p.path.length) p.from = [p.lx, p.lz];
+    p.path = way.length ? (p.leaving ? [start, ...way] : way) : p.path.slice(0, 1);
+  }
+
+  /** Someone comes out of a door close by, or from out of sight, and is on the way to the player. */
+  summon(x: number, z: number, heading: number): Person | null {
+    Object.assign(this.at, { x, z, heading, speed: 0, foot: true });
+    const p = this.come(true);
+    if (p) this.run(p, [x, z]);
+    return p;
+  }
+
+  /** The first spot to walk near here. */
+  placeNear(x: number, z: number): Pt | null {
+    return this.walkGraph.pts[this.walkGraph.nearest(x, z)] ?? null;
+  }
+
+  /** A place where `n` people always hang around. fits: is there room to stand here? from: how close (m). */
+  gather(x: number, z: number, n: number, mood: Hangout['mood'], fits: (x: number, z: number) => boolean = () => true, from = mood === 'chat' ? 1 : 2.3) {
+    const slots: Pt[] = [];
+    // Around it in widening rings, never closer than an arm's length to each other.
+    for (let i = 0; i < 90 && slots.length < n; i++) {
+      const r = from + i * 0.07, a = i * 2.4;
+      const s: Pt = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+      if (slots.every((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) > 1.1) && this.open(x, z, s[0], s[1]) && fits(s[0], s[1])) slots.push(s);
+    }
+    const h: Hangout = { x, z, mood, slots };
+    this.hangouts.push(h);
+    return h;
   }
 
   /** The nearest person standing or walking within r metres. */
@@ -270,54 +354,207 @@ export class People {
     return wall ? Math.min(1, 0.15 + Math.hypot(p.lx - wall[0], p.lz - wall[1])) : 1;
   }
 
-  private spawn(px: number, pz: number, heading0: number, kind: PersonKind) {
-    const bike = kind === 'cyclist';
-    const g = bike ? this.bikeGraph : this.walkGraph;
-    if (!g.pts.length) return;
-    // Walkers step out of a building; otherwise (and cyclists always) start out of sight.
-    let n = -1, door: Pt | null = null;
-    for (let tries = 0; tries < 8 && n < 0; tries++) {
-      const i = g.randomNodeNear(px, pz, 15, 140, bike);
-      if (i < 0) continue;
-      const [x, z] = g.pts[i];
-      door = bike ? null : this.door(x, z);
-      // (3 m to spare: they start walking while the car drives on.)
-      if (door || unseen(x + Math.cos(heading0) * 3, z + Math.sin(heading0) * 3, px, pz, heading0)) n = i;
+  /** After a start or a jump to another place: people are already about, as if they always were. */
+  fill() {
+    const { x, z, foot } = this.at, g = this.walkGraph;
+    if (!this.max) return;
+    for (const p of [...this.list]) if (!p.held && !p.running && p.down <= 0 && Math.hypot(p.x - x, p.z - z) > 80) this.remove(p);
+    this.groups(true);
+    const put = (min: number, max: number, n: number) => {
+      const nodes = g.around(x, z, min, max);
+      n -= this.list.filter((p) => p.kind === 'walker' && Math.hypot(p.x - x, p.z - z) < max && Math.hypot(p.x - x, p.z - z) >= min).length;
+      for (let tries = 0; tries < 60 && n > 0 && nodes.length; tries++) {
+        const i = nodes[Math.floor(Math.random() * nodes.length)], [a, b] = g.pts[i];
+        if (this.list.some((p) => Math.hypot(p.x - a, p.z - b) < 2.5)) continue;
+        if (this.setOff('walker', i, null)) n--;
+      }
+    };
+    put(5, 38, this.want);
+    put(38, foot ? 85 : 110, Math.round(this.max * 0.8) - this.want);
+  }
+
+  /** One step towards lively streets: somebody comes where there are too few people. */
+  private steer() {
+    const { x, z, heading, speed, foot } = this.at;
+    const free = this.list.filter((p) => !p.spot && !p.running), bikes = free.filter((p) => p.kind === 'cyclist').length;
+    // Driving: look at the street ahead, where you will be in a few seconds.
+    const ahead = foot ? 0 : Math.min(60, speed * 3), cx = x + Math.cos(heading) * ahead, cz = z + Math.sin(heading) * ahead;
+    const near = this.nearBy(cx, cz), biking = bikes < Math.round(this.max * (foot ? 0.1 : 0.2));
+    if (biking && Math.random() < 0.3 && free.length < this.max + this.want && this.cyclist()) return;
+    if (near < this.want) {
+      if (free.length < this.max + this.want && this.come(foot)) {
+        // Room for them: the farthest one nobody can see goes.
+        const out = free.length < this.max ? [] : free.filter((p) => !p.held && !p.quest && p.kind === 'walker' && p.down <= 0 && Math.hypot(p.x - x, p.z - z) > 45 && unseen(p.x, p.z, x, z, heading));
+        if (out.length) this.remove(out.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) > Math.hypot(b.x - x, b.z - z) ? a : b)));
+        return;
+      }
     }
-    if (n < 0) return;
-    const goal = g.randomNodeNear(g.pts[n][0], g.pts[n][1], bike ? 80 : 30, bike ? 300 : 120, bike); // walkers: short trips
-    let path = g.route(n, goal);
-    if (path.length < 2) return;
+    if (free.length >= this.max) return;
+    if (biking) this.cyclist();
+    else this.walker(cx, cz, 45, foot ? 88 : 115);
+  }
+
+  /** Passers-by (not the groups) within 40 m. */
+  private nearBy(x: number, z: number) {
+    let n = 0;
+    for (const p of this.list) if (p.kind === 'walker' && !p.spot && !p.running && Math.hypot(p.x - x, p.z - z) < 40) n++;
+    return n;
+  }
+
+  private hidden(a: number, b: number) {
+    const { x, z, heading } = this.at;
+    // (3 m to spare: they start walking while the car drives on.)
+    return unseen(a + Math.cos(heading) * 3, b + Math.sin(heading) * 3, x, z, heading);
+  }
+
+  /** A walker from a door close to the player; `corner`: or from behind a building. */
+  private come(corner: boolean): Person | null {
+    const { x, z, heading, foot, speed } = this.at, ahead = foot ? 0 : Math.min(60, speed * 3);
+    const p = this.walker(x + Math.cos(heading) * ahead, z + Math.sin(heading) * ahead, foot ? 8 : 12, 38);
+    if (p || !corner) return p;
+    const nodes = this.walkGraph.around(x, z, 14, 60), bx = x - Math.cos(heading) * 7, bz = z - Math.sin(heading) * 7;
+    for (let tries = 0; tries < 10 && nodes.length; tries++) {
+      const i = nodes[Math.floor(Math.random() * nodes.length)], [a, b] = this.walkGraph.pts[i];
+      if (this.hidden(a, b) || (!this.sees(x, z, a, b) && !this.sees(bx, bz, a, b))) return this.setOff('walker', i, null);
+    }
+    return null;
+  }
+
+  /** Someone steps out of a building between min and max metres from here, or starts out of sight. */
+  private walker(x: number, z: number, min: number, max: number): Person | null {
+    const g = this.walkGraph, nodes = g.around(x, z, min, max);
+    for (let tries = 0; tries < 8 && nodes.length; tries++) {
+      const i = nodes[Math.floor(Math.random() * nodes.length)], [a, b] = g.pts[i];
+      const door = this.door(a, b);
+      if (door ? Math.hypot(door[0] - this.at.x, door[1] - this.at.z) > 5 : this.hidden(a, b)) return this.setOff('walker', i, door);
+    }
+    return null;
+  }
+
+  private cyclist() {
+    const { x, z } = this.at, g = this.bikeGraph;
+    for (let tries = 0; tries < 8 && g.pts.length; tries++) {
+      const i = g.randomNodeNear(x, z, 30, 125, true);
+      if (i >= 0 && this.hidden(...g.pts[i])) return this.setOff('cyclist', i, null);
+    }
+    return null;
+  }
+
+  /** Where to next. Walkers near a player on foot stay in the neighbourhood; others make a short trip. */
+  private trip(n: number, bike: boolean): Pt[] {
+    const g = bike ? this.bikeGraph : this.walkGraph, [x, z] = g.pts[n], { at } = this;
+    if (bike) {
+      // Often a ride that leads past the player.
+      const by = Math.random() < 0.5 ? g.around(at.x, at.z, 0, 60).filter((i) => g.preferred[i] && g.piece(i) === g.piece(n) && Math.hypot(g.pts[i][0] - x, g.pts[i][1] - z) > 60) : [];
+      return g.route(n, by.length ? by[Math.floor(Math.random() * by.length)] : g.randomNodeNear(x, z, 80, 300, true));
+    }
+    const ahead = at.foot ? 0 : Math.min(60, at.speed * 3), cx = at.x + Math.cos(at.heading) * ahead, cz = at.z + Math.sin(at.heading) * ahead;
+    const past = Math.hypot(x - cx, z - cz) < 100 && Math.random() < 0.8 && this.nearBy(cx, cz) < this.want;
+    const goals = (past ? g.around(cx, cz, 4, 32) : g.around(x, z, 30, 120)).filter((i) => i !== n && g.piece(i) === g.piece(n) && Math.hypot(g.pts[i][0] - x, g.pts[i][1] - z) > 10);
+    const any = goals.length ? goals : g.around(x, z, 5, 120).filter((i) => i !== n && g.piece(i) === g.piece(n));
+    return any.length ? g.route(n, any[Math.floor(Math.random() * any.length)]) : [];
+  }
+
+  private setOff(kind: PersonKind, n: number, door: Pt | null): Person | null {
+    const bike = kind === 'cyclist';
+    let path = this.trip(n, bike);
+    if (path.length < 2) return null;
     if (door) path = [door, ...path];
     const [x, z] = path[0];
     const heading = Math.atan2(path[1][1] - z, path[1][0] - x);
     const dice = Math.random(), gait: Gait = bike || dice > JOGGERS + SKIPPERS ? 'walk' : dice < JOGGERS ? 'jog' : 'skip';
-    this.list.push({
+    const p: Person = {
       gait, kind, x, z, heading, path: path.slice(1), from: path[0], lx: x, lz: z,
       speed: (bike ? RIDE : gait === 'jog' ? JOG : gait === 'skip' ? STROLL * 1.35 : STROLL) * (0.85 + Math.random() * 0.3),
-      phase: Math.random() * 10, side: bike ? 0.7 : 0.4 + Math.random() * 0.5,
-      down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind), leaving: !!door, quest: kind === 'walker' && Math.random() < 0.18,
-    });
+      phase: Math.random() * 10, side: bike ? 0.7 : 0.25 + Math.random() * 0.4,
+      down: 0, fallDir: 0, crash: null, visual: this.makeVisual(kind), leaving: !!door,
+      // Always a few with something to ask.
+      quest: !bike && (Math.random() < 0.16 || this.list.filter((o) => o.quest).length < 2),
+    };
+    this.list.push(p);
+    return p;
+  }
+
+  /** Groups near the player are complete; far ones are gone. now: right away, wherever you look. */
+  private groups(now: boolean) {
+    const { x, z } = this.at;
+    for (const h of this.hangouts) {
+      const d = Math.hypot(h.x - x, h.z - z), here = this.list.filter((p) => p.spot === h);
+      if (d > GROUP_OUT) for (const p of here) !p.held && !p.running && this.remove(p);
+      if (d > GROUP_IN) continue;
+      for (const slot of h.slots) {
+        if (here.some((p) => p.slot === slot)) continue;
+        if (now || Math.hypot(slot[0] - x, slot[1] - z) > 90) {
+          const p = this.placeAt('walker', slot[0], slot[1], Math.atan2(h.z - slot[1], h.x - slot[0]));
+          Object.assign(p, { spot: h, slot, speed: STROLL, beat: Math.random() * 4 });
+        } else {
+          // Somebody left (or was hit): the next one to walk up joins.
+          const p = this.list.filter((o) => o.kind === 'walker' && !o.spot && !o.held && !o.running && !o.quest && !o.home && !o.leaving && o.down <= 0 && Math.hypot(o.x - h.x, o.z - h.z) < 45)
+            .sort((a, b) => Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))[0];
+          if (p && this.back(p, h, slot)) Object.assign(p, { spot: h, slot, beat: 0 });
+          break; // one at a time
+        }
+      }
+    }
+  }
+
+  /** The way to a place in a group; false = cannot get there. */
+  private back(p: Person, h: Hangout, slot: Pt) {
+    if (Math.hypot(p.lx - slot[0], p.lz - slot[1]) < 9 && this.open(p.lx, p.lz, slot[0], slot[1])) {
+      p.from = [p.lx, p.lz];
+      p.path = [slot];
+      return true;
+    }
+    const g = this.walkGraph, start = p.path[0] ?? [p.lx, p.lz], n = g.nearest(start[0], start[1]);
+    const m = g.around(h.x, h.z, 0, 15).filter((i) => n >= 0 && g.piece(i) === g.piece(n) && this.open(g.pts[i][0], g.pts[i][1], slot[0], slot[1]))[0];
+    if (m === undefined) return false;
+    p.from = [p.lx, p.lz];
+    p.path = [...g.route(n, m), slot];
+    return true;
+  }
+
+  /** Standing with the group: looks at the others, waves, laughs, eats cake, plays. */
+  private hangAround(p: Person, dt: number) {
+    const h = p.spot!, slot = p.slot!;
+    if (Math.hypot(p.lx - slot[0], p.lz - slot[1]) > 0.3) {
+      // Knocked over or away in a pie fight: back to the group, or on with the day.
+      if (!this.back(p, h, slot)) (p.spot = undefined), (p.slot = undefined);
+      return;
+    }
+    const k = Math.min(1, dt * 5), hop = p.hop;
+    p.x += (slot[0] + (hop ? hop.dx * hop.k : 0) - p.x) * k;
+    p.z += (slot[1] + (hop ? hop.dz * hop.k : 0) - p.z) * k;
+    const diff = Math.atan2(h.z - p.z, h.x - p.x) - p.heading;
+    p.heading += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 4);
+    if (hop) return;
+    if (p.emote && p.emote.t > 2.4) p.emote = null;
+    if ((p.beat = (p.beat ?? 0) - dt) > 0) return;
+    p.beat = 2.6 + Math.random() * 4;
+    const all = GESTURES[h.mood];
+    p.emote = { name: all[Math.floor(Math.random() * all.length)], t: 0 };
   }
 
   private walk(p: Person, dt: number) {
     if (!p.path.length) {
-      // Arrived: walkers go into a building if there is one close by.
-      const door = p.kind === 'walker' ? this.door(p.lx, p.lz) : null;
+      if (p.running) return; // waits for the player
+      // Arrived: walkers go into a building if there is one close by, unless the street would get too quiet.
+      const { at } = this, bike = p.kind === 'cyclist';
+      const quiet = !bike && at.foot && Math.hypot(p.x - at.x, p.z - at.z) < 60
+        && (p.quest || (Math.random() < 0.85 && this.nearBy(at.x, at.z) <= this.want));
+      const door = bike || quiet ? null : this.door(p.lx, p.lz);
       if (door) {
         p.from = [p.lx, p.lz];
         p.path = [door];
         p.home = true;
         return;
       }
-      // No wall here: pick a new destination from here.
-      const g = p.kind === 'cyclist' ? this.bikeGraph : this.walkGraph;
-      const n = g.nearest(p.lx, p.lz);
+      // Pick a new destination from here.
+      const n = (bike ? this.bikeGraph : this.walkGraph).nearest(p.lx, p.lz);
       if (n < 0) return;
-      const path = g.route(n, g.randomNodeNear(p.lx, p.lz, p.kind === 'cyclist' ? 80 : 30, p.kind === 'cyclist' ? 300 : 120, p.kind === 'cyclist'));
+      const path = this.trip(n, bike);
       if (path.length < 2) return;
       p.from = [p.lx, p.lz];
-      p.path = path.slice(1);
+      p.path = Math.hypot(path[0][0] - p.lx, path[0][1] - p.lz) < 0.5 ? path.slice(1) : path;
     }
     // Move along the path line itself (no steering, so nobody can orbit a waypoint).
     let step = p.speed * dt;

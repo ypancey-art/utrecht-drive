@@ -197,7 +197,7 @@ export type Move =
   | { name: 'walk'; phase: number; run: number; skip?: boolean } // run: 0 walking .. 1 flat out
   | { name: 'ride'; crank: number; low?: boolean } // low: motorbike
   | { name: 'fall'; t: number };
-export type EmoteName = 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'throw' | 'duck' | 'idle';
+export type EmoteName = 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'throw' | 'duck' | 'eat' | 'idle';
 
 const cache = new Map<string, ReturnType<typeof sculpt>>();
 const material = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -316,6 +316,7 @@ export class Toon {
       case 'laugh': hip.position.y += abs(sin(t * 14)) * 0.05; body.rotation.z = 0.22; head.rotation.z = 0.2; arms(0.9, 0.9, -0.25); break;
       case 'yes': hip.position.y += abs(sin(t * 6)) * 0.34; al.rotation.set(2.6, 0, 0); ar.rotation.set(-2.6, 0, 0); break;
       case 'throw': ar.rotation.set(-0.1, 0, 3 - Math.min(1, t * 3) * 2.1); body.rotation.y = 0.35 - Math.min(1, t * 3) * 0.7; break;
+      case 'eat': ar.rotation.set(0.45, 0, 1.75 + sin(t * 5) * 0.2); al.rotation.set(-0.1, 0, 0.7); head.rotation.z = -0.1 + sin(t * 10) * 0.05; break;
       case 'duck': hip.position.y = 0.3; ll.rotation.z = 1.1; lr.rotation.z = 1.1; body.rotation.z = -0.5; al.rotation.set(2.2, 0, 0.8); ar.rotation.set(-2.2, 0, 0.8); break;
     }
   }

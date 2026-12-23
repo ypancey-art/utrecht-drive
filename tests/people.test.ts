@@ -34,6 +34,7 @@ test('pedestrians only appear or vanish at a wall, or where the player cannot se
     px += Math.cos(heading) * speed * dt;
     people.update(dt, px, 0, 0, heading);
     const now = new Set(people.list);
+    if (!i) before = now; // (at the start people are already about)
     for (const [from, to, what] of [[now, before, 'appeared'], [before, now, 'vanished']] as const)
       for (const p of from) {
         if (to.has(p)) continue;

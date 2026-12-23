@@ -22,6 +22,8 @@ import { decorSteps } from './game/decor';
 import { buildDecor } from './art/decorMeshes';
 import { applyStreetLooks } from './game/streetLooks';
 import { People } from './game/people';
+import { strollGraph } from './game/pavements';
+import { gatherPeople } from './game/gatherings';
 import { Doors } from './game/doors';
 import { makePersonVisual, makeCrashFx } from './art/peopleMeshes';
 import { Traffic } from './game/traffic';
@@ -392,12 +394,15 @@ async function start() {
   const doors = new Doors(map, water);
   const walkGraph = new RoadGraph(map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind));
   const people = new People(
-    walkGraph,
+    strollGraph(map, doors), // footpaths and pavements
     new RoadGraph(map, false, (r) => !r.tunnel && ['cycleway', 'residential', 'living_street'].includes(r.kind), (r) => (r.kind === 'cycleway' ? 1 : 5)),
     (kind) => makePersonVisual(scene, kind),
-    isTouch ? 18 : 40,
+    isTouch ? 20 : 40,
     (x, z) => doors.near(x, z),
   );
+  people.want = isTouch ? 7 : 10;
+  people.open = (ax, az, bx, bz) => doors.open(ax, az, bx, bz);
+  people.sees = (ax, az, bx, bz) => doors.sees(ax, az, bx, bz);
   const crashFx = makeCrashFx(scene);
   let shake = 0; // camera shake after hitting someone
   people.onHit = (strength, x, z) => {
@@ -626,6 +631,10 @@ async function start() {
     nameOf: (id) => remotes.nameOf(id) ?? '?',
     hide: (ids) => (remotes.hidden = ids),
     heroEmote: (name) => foot!.hero?.emote(name, name === 'throw' ? 0.5 : 2),
+  });
+  gatherPeople(people, {
+    stalls, station: map.stations[0]?.p, shops: SHOPS.map((_, i) => house!.shopAt(i)), play: play.items,
+    standable: (x, z) => doors.offRoad(x, z, 0.4) && Walker.fits(world, x, 0, z), node: (x, z) => people.placeNear(x, z), few: isTouch,
   });
   SHOPS.forEach((_, i) => {
     const at = house!.shopAt(i);
@@ -1312,7 +1321,7 @@ async function start() {
         const q = car.body.rotation();
         const heading = w ? w.heading : Math.atan2(2 * (q.x * q.z - q.w * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
         const bumping = w || onBicycle() || car.sinking || cp.y > 3 ? 0 : car.speed; // a bicycle hurts nobody
-        people.update(dt, here.x, here.z, bumping, heading);
+        people.update(dt, here.x, here.z, bumping, heading, !!w);
         trees.update(dt, here.x, here.z, bumping);
         if (frameNo % 2 === 0) minimap.draw(here.x, here.z, heading, [...remotes.dots(), ...jobs!.dots(), ...streetRace!.dots(), ...life.dots()], w ? house!.doors(here.x, here.z, 90) : [], w ? aroundYou(here.x, here.z) : []);
       }

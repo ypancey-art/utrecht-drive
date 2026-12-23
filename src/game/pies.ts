@@ -5,6 +5,7 @@ export const MAX_SPLATS = 24; // on walls and ground
 export const STACK = 10;
 export const ROUND = 75; // s
 export const MAX_FIGHTERS = 8;
+export const MIN_FIGHTERS = 5;
 const G = 14, FLIGHT = 14; // m/s along the ground
 
 export interface Pie { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; from: unknown }
