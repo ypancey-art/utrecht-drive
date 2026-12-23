@@ -156,9 +156,9 @@ export function talking(d: TalkDeps) {
     const { x, z, heading } = p;
     d.people.drop(p);
     const friend = d.people.placeAt('walker', x - Math.sin(heading) * 1.6, z + Math.cos(heading) * 1.6, heading);
-    d.people.hold(friend, [x, z]);
+    const hold = d.people.hold(friend, [x, z]);
     friend.emote = { name: 'wave', t: 0 };
-    after(3, () => d.people.release(friend));
+    after(3, () => d.people.release(friend, hold));
     d.takeBike(BICYCLE.colors[Math.floor(Math.random() * BICYCLE.colors.length)], x, z, heading);
     toast(t(`lend${1 + Math.floor(Math.random() * 4)}` as 'lend1'), 3);
   }
@@ -240,7 +240,8 @@ export function talking(d: TalkDeps) {
     }
     const p = giver;
     p.emote = { name: 'dance', t: 0 };
-    after(3.5, () => d.people.release(p));
+    const hold = p.hold ?? 0; // (you may be talking again by then)
+    after(3.5, () => d.people.release(p, hold));
     favour = giver = null;
     who = null;
     clearThing();
@@ -254,7 +255,7 @@ export function talking(d: TalkDeps) {
     favour = null;
     clearThing();
     if (giver) d.people.release(giver);
-    else if (f?.kind === 'ride') d.people.placeAt('walker', f.giver[0], f.giver[1], 0);
+    else if (f?.kind === 'ride') d.people.release(d.people.placeAt('walker', f.giver[0], f.giver[1], 0)); // (and off they walk)
     giver = null;
     close();
   }

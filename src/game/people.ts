@@ -51,6 +51,7 @@ export interface Person {
   visual: PersonVisual;
   leaving?: boolean; // walking away from the wall they came out of
   home?: boolean; // walking to a wall to go in
+  hold?: number; // which hold() this is (0 = none): see release()
   held?: boolean; // talking, waiting or in a game: stands still and is never recycled
   face?: Pt; // what a held person looks at
   emote?: Emote | null;
@@ -261,15 +262,19 @@ export class People {
     }
   }
 
-  /** Stops someone for a chat or a game. Someone on the ground gets straight up. */
-  hold(p: Person, face?: Pt) {
-    Object.assign(p, { held: true, face, down: 0, crash: null, leaving: false });
+  private holds = 0;
+  /** Stops someone for a chat or a game. Someone on the ground gets straight up.
+   *  Returns a number for release(), to let them go later. */
+  hold(p: Person, face?: Pt): number {
+    Object.assign(p, { held: true, hold: ++this.holds, face, down: 0, crash: null, leaving: false });
     if (p.home) (p.path = []), (p.home = false);
+    return this.holds;
   }
 
-  /** Carry on as before. */
-  release(p: Person) {
-    Object.assign(p, { held: false, running: false, face: undefined, emote: null, hop: undefined, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
+  /** Carry on as before. hold: only if nobody else has stopped them since (for a release some time later). */
+  release(p: Person, hold?: number) {
+    if (hold !== undefined && (p.hold ?? 0) !== hold) return;
+    Object.assign(p, { held: false, hold: 0, running: false, face: undefined, emote: null, hop: undefined, speed: p.speed || (p.kind === 'cyclist' ? RIDE : STROLL) });
     if (p.calm) (p.speed = p.calm.speed || STROLL), (p.gait = p.calm.gait), (p.calm = undefined), (p.path = []);
   }
 

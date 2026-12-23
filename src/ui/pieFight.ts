@@ -155,7 +155,8 @@ export function pieFight(d: Deps) {
   function release(cheer: boolean) {
     for (const p of fighters.keys()) {
       if (cheer) p.emote = { name: 'wave', t: 0 };
-      if (cheer) setTimeout(() => d.people.release(p), 2500);
+      const hold = p.hold ?? 0; // (you may be talking to them by then)
+      if (cheer) setTimeout(() => d.people.release(p, hold), 2500);
       else d.people.release(p);
     }
     fighters.clear();
