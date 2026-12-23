@@ -53,11 +53,15 @@ export function buildMapPhysics(
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
   for (const { pts, h } of map.buildings) {
+    // Only the track pieces that come near this building.
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of pts) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x)), (z0 = Math.min(z0, z)), (z1 = Math.max(z1, z));
+    const here = holes.filter(([px, , pz, qx, , qz]) => Math.max(px, qx) >= x0 - 1 && Math.min(px, qx) <= x1 + 1 && Math.max(pz, qz) >= z0 - 1 && Math.min(pz, qz) <= z1 + 1);
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, az] = pts[i];
       const [bx, bz] = pts[i + 1];
       const y0 = h > PASSAGE + 1 && crossesStreet(ax, az, bx, bz) ? PASSAGE : 0;
-      const hole = holes.length ? wallHole(holes, ax, az, bx, bz) : null;
+      const hole = here.length ? wallHole(here, ax, az, bx, bz) : null;
       if (!hole || hole.y1 > h) {
         quad(ax, az, bx, bz, y0, h);
         continue;

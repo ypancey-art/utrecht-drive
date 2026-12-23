@@ -8,7 +8,7 @@ export function beam(kind: keyof typeof COLORS, radius = 12): THREE.Group {
   const color = COLORS[kind];
   const column = new THREE.Mesh(
     new THREE.CylinderGeometry(2.2, 2.2, 60, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
   );
   column.position.y = 30;
   const ring = new THREE.Mesh(

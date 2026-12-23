@@ -292,7 +292,7 @@ function bridges(segs: ReturnType<typeof bridgeSegments>): THREE.Group {
 
 /** Bright turquoise water with drifting waves, sparkles in the sun and the sky in the distance. */
 function waterMaterial() {
-  const mat = new THREE.MeshLambertMaterial({ color: palette.water, transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false });
+  const mat = new THREE.MeshLambertMaterial({ color: palette.water, transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true });
   mat.onBeforeCompile = (s) => {
     s.uniforms.noiseMap = { value: noiseTexture() };
     s.uniforms.clock = clock;

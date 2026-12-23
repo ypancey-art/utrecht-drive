@@ -9,6 +9,7 @@ import { SKY_SPOTS, Race, skyTrack, skyUnlocked, finishRace, medal } from '../ga
 import { addTrackPhysics } from '../game/mapPhysics';
 import { buildTrack } from '../art/loopMeshes';
 import { beam } from '../art/markers';
+import { mergePlain } from '../art/tiles';
 import { sound } from '../audio/sound';
 import { confetti, h, button, dialog, toast } from './ui';
 
@@ -47,7 +48,7 @@ export function skyRaces({ scene, world, map, progress, car, save, flow, onStart
       const m = o as THREE.Mesh;
       if (m.isMesh && (m.material as THREE.MeshLambertMaterial).color?.getHex() === 0xffd21f) m.material = blue;
     });
-    scene.add(mesh);
+    scene.add(mergePlain(mesh));
     for (const c of addTrackPhysics(world, [track])) colliders.add(c);
     const b = beam('start', 6);
     b.position.set(spots[i].x, 0, spots[i].z);

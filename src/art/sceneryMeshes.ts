@@ -117,7 +117,7 @@ export function buildTrees(trees: Tree[]): TreeGroup {
       }
       return g;
     });
-    const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+    const g = mergeGeometries(parts); // (an icosahedron has no index)
     const p = g.getAttribute('position');
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < p.count; i++) (lo = Math.min(lo, p.getY(i))), (hi = Math.max(hi, p.getY(i)));
@@ -174,8 +174,11 @@ export function buildTrees(trees: Tree[]): TreeGroup {
 /** Street lights: a pole with an arm over the road edge. */
 export function buildLamps(lamps: Lamp[]): THREE.Group {
   const metal = new THREE.MeshLambertMaterial({ color: palette.lampPole });
-  const pole = instanced(new THREE.CylinderGeometry(0.08, 0.12, 7, 6).translate(0, 3.5, 0), metal, lamps.length);
-  const arm = instanced(new THREE.BoxGeometry(1.4, 0.1, 0.1).translate(0.7, 7, 0), metal, lamps.length);
+  const pole = instanced(
+    mergeGeometries([new THREE.CylinderGeometry(0.08, 0.12, 7, 6).translate(0, 3.5, 0), new THREE.BoxGeometry(1.4, 0.1, 0.1).translate(0.7, 7, 0)]),
+    metal,
+    lamps.length,
+  );
   const head = instanced(
     new THREE.BoxGeometry(0.6, 0.18, 0.3).translate(1.35, 6.9, 0),
     new THREE.MeshBasicMaterial({ color: palette.lampLight }),
@@ -187,11 +190,10 @@ export function buildLamps(lamps: Lamp[]): THREE.Group {
     q.setFromAxisAngle(UP, Math.atan2(-l.dirZ, l.dirX));
     m4.compose(pos.set(l.x, 0, l.z), q, scl.setScalar(1));
     pole.setMatrixAt(i, m4);
-    arm.setMatrixAt(i, m4);
     head.setMatrixAt(i, m4);
   });
   const g = new THREE.Group();
-  g.add(pole, arm, head);
+  g.add(pole, head);
   return g;
 }
 

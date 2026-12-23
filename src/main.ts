@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { makeWorld } from './game/makeWorld';
 import { loadMap, nearestRoad } from './game/mapData';
 import { buildMapPhysics, addHedgePhysics, addRampPhysics, addLoopPhysics, addTrackPhysics } from './game/mapPhysics';
 import { buildLoops, buildTrack } from './art/loopMeshes';
@@ -19,7 +20,7 @@ import { buildPlaygrounds } from './art/playgroundMeshes';
 import { RoadGraph } from './game/roadGraph';
 import { Police, STAR_LEVELS } from './game/police';
 import { sound } from './audio/sound';
-import { tileStatic } from './art/tiles';
+import { mergePlain, tileStatic } from './art/tiles';
 import { decorSteps } from './game/decor';
 import { buildDecor } from './art/decorMeshes';
 import { applyStreetLooks } from './game/streetLooks';
@@ -155,7 +156,7 @@ async function start() {
   let pixelRatio = Math.min(window.devicePixelRatio, 1.5);
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   installToneCurve();
   renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = look.exposure;
@@ -165,6 +166,10 @@ async function start() {
   const sky = buildSky(scene, renderer);
   const { sun } = sky;
   sun.castShadow = true;
+  // Hidden people, cars and pies stay where they are: no need to work out where all their parts are.
+  scene.updateMatrixWorld = (force) => {
+    for (const o of scene.children) if (o.visible) o.updateMatrixWorld(force);
+  };
   // Weaker machines (phones, 2-4 core laptops) get a smaller shadow map.
   const weak = isTouch || (navigator.hardwareConcurrency ?? 8) <= 4;
   sun.shadow.mapSize.set(weak ? 1024 : 2048, weak ? 1024 : 2048);
@@ -198,6 +203,7 @@ async function start() {
   statics.add(trees, buildLamps(scenery.lamps));
   statics.add(buildGreenery(map.hedges ?? [], map.shrubs ?? []), buildRamps(freeRamps), buildLoops(freeLoops));
   mark('trees + greenery');
+  mergePlain(statics);
   tileStatic(statics);
   mark('tiles');
   scene.add(statics);
@@ -209,8 +215,7 @@ async function start() {
   scene.add(decor.group);
 
   // --- Physics & world logic ---
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  world.timestep = 1 / 60;
+  const world = makeWorld();
   const events = new RAPIER.EventQueue(true);
   water.setBridges(decks);
   mark('bridges');
@@ -226,15 +231,15 @@ async function start() {
     const ramps = (map.ramps ?? []).filter((r) => r.build === id), loops = (map.loops ?? []).filter((l) => l.build === id);
     const tracks = (map.tracks ?? []).filter((t) => t.id === id);
     if (ramps.length) {
-      scene.add(buildRamps(ramps));
+      scene.add(mergePlain(buildRamps(ramps)));
       addRampPhysics(world, ramps.flatMap(rampHulls));
     }
     if (loops.length) {
-      scene.add(buildLoops(loops));
+      scene.add(mergePlain(buildLoops(loops)));
       for (const h of addLoopPhysics(world, loops)) loopColliders.add(h);
     }
     for (const t of tracks) {
-      scene.add(buildTrack(t, map.buildings, postOk));
+      scene.add(mergePlain(buildTrack(t, map.buildings, postOk)));
       for (const h of addTrackPhysics(world, [t], postOk)) loopColliders.add(h);
     }
   };
@@ -1021,9 +1026,9 @@ async function start() {
     const w = foot!.walker!, p = people.nearest(w.x, w.z, 12, 'walker');
     foot!.hero?.emote('wave', 1.6);
     if (!p || p.held || p.hop) return;
-    people.hold(p, [w.x, w.z]);
+    const hold = people.hold(p, [w.x, w.z]);
     p.emote = { name: 'wave', t: 0 };
-    window.setTimeout(() => p.emote?.name === 'wave' && people.release(p), 1700);
+    window.setTimeout(() => people.release(p, hold), 1700);
   };
   const doKey: Partial<Record<KeyId, () => void>> = {
     horn: honk,
@@ -1165,7 +1170,6 @@ async function start() {
       sound.updateEngine(0, 0, false);
       room?.setPose(null); // the others see you go in
       renderer.render(view.scene, view.camera);
-      requestAnimationFrame(frame);
       return;
     }
 
@@ -1568,10 +1572,14 @@ async function start() {
       loadingEl.classList.add('hidden');
       firstFrame = false;
     }
-    requestAnimationFrame(frame);
   }
 
-  requestAnimationFrame(frame);
+  // (Asks for the next frame first: if something ever goes wrong in one frame, the game carries on.)
+  const loop = (now: number) => {
+    requestAnimationFrame(loop);
+    frame(now);
+  };
+  requestAnimationFrame(loop);
 
   // Testing aids (only in the dev server, never on the website): ?grade=g5 skips the start screen,
   // ?wanted=2 starts a chase, ?garage=sport opens the garage with that car, ?people shows people.
