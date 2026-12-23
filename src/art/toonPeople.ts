@@ -195,8 +195,9 @@ function sculpt(f: Figure, wear: Wear | null, fine: boolean): { geometry: THREE.
 export type Move =
   | { name: 'idle' | 'talk' | 'swing' | 'slide' | 'sit'; t: number }
   | { name: 'walk'; phase: number; run: number; skip?: boolean } // run: 0 walking .. 1 flat out
-  | { name: 'ride'; crank: number; low?: boolean } // low: motorbike
-  | { name: 'fall'; t: number };
+  | { name: 'ride'; crank: number; low?: boolean; foot?: number } // low: motorbike; foot 1 = the left one on the ground
+  | { name: 'fall'; t: number }
+  | { name: 'dizzy'; t: number }; // sitting on the ground, seeing stars
 export type EmoteName = 'wave' | 'five' | 'dance' | 'laugh' | 'yes' | 'throw' | 'duck' | 'idle';
 
 const cache = new Map<string, ReturnType<typeof sculpt>>();
@@ -278,10 +279,18 @@ export class Toon {
       al.rotation.set(2.3 + f * 0.3, 0, 0.2);
       ar.rotation.set(-2.3 + f * 0.3, 0, 0.2);
       head.rotation.z = 0.12;
+    } else if (m.name === 'dizzy') {
+      hip.position.y = 0.24;
+      ll.rotation.set(-0.35, 0, 1.5);
+      lr.rotation.set(0.35, 0, 1.4);
+      body.rotation.set(sin(m.t * 7) * 0.12, 0, 0.12);
+      head.rotation.set(sin(m.t * 7 + 1) * 0.3, 0, cos(m.t * 7) * 0.16);
+      arms(-0.5, -0.5, 0.45);
     } else if (m.name === 'ride') {
       const c = m.crank;
       ll.rotation.set(-0.1, 0, (m.low ? 1.15 : 0.62) + (m.low ? 0 : sin(c) * 0.42));
       lr.rotation.set(0.1, 0, (m.low ? 1.15 : 0.62) - (m.low ? 0 : sin(c) * 0.42));
+      if (m.foot) ll.rotation.set(-0.1 - 0.35 * m.foot, 0, ll.rotation.z * (1 - m.foot) + 0.15 * m.foot);
       body.rotation.z = m.low ? -0.3 : -0.1;
       head.rotation.z = m.low ? 0.24 : 0.06;
       arms(1.25, 1.25, -0.04);

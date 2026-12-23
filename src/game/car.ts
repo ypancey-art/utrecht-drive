@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { BikeRide } from './bike';
 
 /** Tunable car stats. Different cars and upgrades will change these (phase 3). */
 export interface CarStats {
@@ -41,6 +42,8 @@ export class Car {
   private wheels: { x: number; z: number; front: boolean }[];
   wheelR: number;
   bike: boolean;
+  /** Two wheels: balance, lean and falls. */
+  ride: BikeRide | null = null;
   /** Set during a sky race: everyone gets the same top speed and pull, so no car flies off the track. */
   limit: { speed: number; pull: number } | null = null;
   collider: RAPIER.Collider;
@@ -50,7 +53,8 @@ export class Car {
     this.stats = stats;
     this.wheelR = dims.wheelR;
     this.bike = !!dims.bike;
-    const HALF = { x: dims.length / 2, y: 0.4, z: dims.width / 2 };
+    // (A bike has more room under it, so that its nose doesn't dig into the foot of a slope.)
+    const HALF = { x: dims.length / 2, y: dims.bike ? 0.28 : 0.4, z: dims.width / 2 };
     const wx = dims.wheelbase / 2, wz = dims.track ?? dims.width / 2 - 0.2;
     // Front-left, front-right, rear-left, rear-right. Forward is +x, right is +z.
     this.wheels = [
@@ -62,11 +66,17 @@ export class Car {
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(0.5).setCanSleep(false).setCcdEnabled(true), // CCD: no tunnelling through thin tracks at high speed
     );
-    const volume = 8 * HALF.x * HALF.y * HALF.z;
+    const volume = 8 * HALF.x * HALF.y * HALF.z, m = stats.mass;
+    const box = RAPIER.ColliderDesc.cuboid(HALF.x, HALF.y, HALF.z);
+    if (dims.bike) {
+      // Rider and bike together turn over far less easily than such a small box would.
+      const k = dims.bike === 'city' ? 0.5 : 1;
+      box.setTranslation(0, 0.12, 0).setMassProperties(m, { x: 0, y: -0.12, z: 0 }, { x: 0.22 * m * k, y: 0.9 * m * k, z: 0.9 * m * k }, { x: 0, y: 0, z: 0, w: 1 });
+    } else box.setDensity(m / volume);
     this.collider = world.createCollider(
-      RAPIER.ColliderDesc.cuboid(HALF.x, HALF.y, HALF.z)
-        .setDensity(stats.mass / volume)
-        .setFriction(0.4)
+      box
+        .setFriction(dims.bike ? 0.05 : 0.4)
+        .setFrictionCombineRule(dims.bike ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average) // a bike glides along a wall instead of turning into it
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
         .setContactForceEventThreshold(stats.mass * 12),
       this.body,
@@ -84,6 +94,7 @@ export class Car {
       this.vehicle.setWheelFrictionSlip(i, stats.grip);
       this.vehicle.setWheelSideFrictionStiffness(i, 1);
     });
+    if (dims.bike) this.ride = new BikeRide(world, this, dims.bike, dims.wheelbase, groundOffset(dims.wheelR));
   }
 
   /** Puts the car on the ground at (x, z), facing direction (dirX, dirZ). */
@@ -93,20 +104,29 @@ export class Car {
     this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.ride?.reset();
+  }
+
+  /** A bike that is down (or just being picked up): it does not listen to the controls. */
+  get fallen() {
+    return !!this.ride?.fall;
   }
 
   /** Signed forward speed in m/s. */
   get speed() {
+    if (this.fallen) return 0;
     return this.vehicle.currentVehicleSpeed();
   }
 
   update(input: DriveInput, dt: number) {
+    if (this.ride?.before(dt)) return;
     const s = this.stats;
     const speed = this.speed;
     // Less steering at high speed so it stays controllable for kids.
     const fast = Math.abs(speed);
-    const steerLimit = s.maxSteer * (1 - Math.min(fast / (s.maxSpeed * 1.6), 0.6)) * Math.min(1, CALM_STEER_SPEED / fast);
-    const target = -input.steer * steerLimit; // positive steer input = turn right
+    let steerLimit = s.maxSteer * (1 - Math.min(fast / (s.maxSpeed * 1.6), 0.6)) * Math.min(1, CALM_STEER_SPEED / fast);
+    if (this.ride) steerLimit = this.ride.steerLimit(steerLimit, input.steer, fast);
+    const target = -input.steer * steerLimit + (this.ride?.shimmy ?? 0); // positive steer input = turn right
     this.steer += (target - this.steer) * Math.min(1, dt * 8);
 
     let engine = 0;
@@ -133,6 +153,7 @@ export class Car {
     }
     this.vehicle.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS); // not the walker
     if (input.handbrake && !this.grounded) this.airTrick(input, dt);
+    this.ride?.after(input, dt);
   }
 
   /**
@@ -156,6 +177,7 @@ export class Car {
   sinking = 0; // seconds since the car hit the water (0 = not sinking)
   private sinkVel = { x: 0, z: 0 };
   startSinking() {
+    this.ride?.reset(); // splash: the water takes over
     const v = this.body.linvel();
     this.sinkVel = { x: v.x * 0.5, z: v.z * 0.5 };
     this.sinking = 0.0001;
@@ -192,6 +214,7 @@ export class Car {
 
   /** True if at least one wheel touches something. */
   get grounded() {
+    if (this.fallen) return false;
     for (let i = 0; i < 4; i++) if (this.vehicle.wheelIsInContact(i)) return true;
     return false;
   }

@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels';
 import { carById } from './cars';
+import { Tumbler } from '../art/tumble';
+import type { Fall } from './bike';
 import { makeHero } from '../art/peopleMeshes';
 import { characterFrom } from './characters';
 import { wearFrom } from './wardrobe';
@@ -24,6 +26,8 @@ interface Remote {
   model: CarModel;
   /** Set while they walk: drawn instead of the car. */
   hero: ReturnType<typeof makeHero> | null;
+  /** Their bike has gone down: the rider sits beside it. */
+  down: { figure: Tumbler; fall: Fall | null } | null;
   tag: THREE.Sprite;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
@@ -76,7 +80,7 @@ export class RemotePlayers {
     }
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -50, 0));
     const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.length / 2, 0.4, d.width / 2).setFriction(0.4), body);
-    this.list.set(info.id, { info, hero, model, tag, body, collider, snaps: [], spin: 0, x: 0, z: 0, visible: false, ghost: 0, parked: true });
+    this.list.set(info.id, { info, hero, down: spec.bike && !info.foot ? { figure: new Tumbler(this.scene), fall: null } : null, model, tag, body, collider, snaps: [], spin: 0, x: 0, z: 0, visible: false, ghost: 0, parked: true });
   }
 
   /** Car or paint changed: rebuild that car. */
@@ -94,6 +98,7 @@ export class RemotePlayers {
     disposeCarModel(r.model); // the tag's material goes with it, its texture below
     r.tag.material.map?.dispose();
     r.hero?.dispose();
+    r.down?.figure.dispose();
     this.world.removeRigidBody(r.body);
     this.list.delete(id);
   }
@@ -168,6 +173,7 @@ export class RemotePlayers {
       r.model.body.visible = driving;
       for (const w of r.model.wheels) w.visible = driving;
       if (r.hero) r.hero.root.visible = ok && !this.hidden.has(r.info.id);
+      if (r.down) this.drawFall(r, ok, dt);
       if (!ok) continue;
       if (r.hero) {
         const p = r.model.body.position, q = r.model.body.quaternion;
@@ -180,7 +186,7 @@ export class RemotePlayers {
       r.spin += (last[7] * dt) / d.wheelR;
       const q = r.model.body.quaternion, pos = r.model.body.position;
       const wx = d.wheelbase / 2, wz = d.track || d.width / 2 - 0.2;
-      r.model.animate?.(last[7], last[8]);
+      r.model.animate?.(last[7], last[8], dt);
       r.model.wheels.forEach((w, i) => {
         const front = i < 2, side = i % 2 ? 1 : -1;
         w.position.copy(_v.set(front ? wx : -wx, -0.38, side * wz).applyQuaternion(q).add(pos));
@@ -188,6 +194,23 @@ export class RemotePlayers {
         w.quaternion.copy(q).multiply(_wq).multiply(_q.setFromAxisAngle(Z, r.spin));
       });
     }
+  }
+
+  /** A bike lying still on its side (nobody rides like that): its rider sits next to it, dizzy. */
+  private drawFall(r: Remote, ok: boolean, dt: number) {
+    const q = r.model.body.quaternion, p = r.model.body.position, d = r.down!, was = d.fall;
+    const lies = ok && r.snaps[r.snaps.length - 1].pose[7] === 0 && 1 - 2 * (q.x * q.x + q.z * q.z) < 0.6;
+    if (!lies) d.fall = null;
+    else if (!was) d.fall = { t: 0, cause: 'side', side: 1, heading: 0, rising: false, from: null, to: null, rider: { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw: 0, down: true } };
+    if (d.fall) {
+      const f = d.fall;
+      f.t += dt;
+      f.rider.x = p.x + 1.5;
+      f.rider.y = p.y - 0.35;
+      f.rider.z = p.z;
+    }
+    if (!!was !== !!d.fall) r.model.seated?.(!d.fall);
+    d.figure.update(dt, d.fall, wearFrom(r.info.wear), characterFrom(r.info.who));
   }
 
   /** Interpolated pose DELAY ms ago into model.body; false if there is no recent pose. */

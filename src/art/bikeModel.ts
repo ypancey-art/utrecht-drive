@@ -1,15 +1,61 @@
 // The scooter and the motorbike: low-poly, built from a few shared shapes, with you as the rider.
 import * as THREE from 'three';
 import { groundOffset } from '../game/car';
+import { bendLean, type BikeRide } from '../game/bike';
 import { characterById } from '../game/characters';
 import type { Wear } from '../game/wardrobe';
 import { Toon } from './toonPeople';
-import type { CarSpec } from '../game/cars';
+import type { CarDims, CarSpec } from '../game/cars';
 import type { CarModel } from './carModels';
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const ball = new THREE.SphereGeometry(0.5, 10, 8);
 const wheel = new THREE.CylinderGeometry(1, 1, 1, 14).rotateX(Math.PI / 2);
+
+/** What the physics says about the ride (game/bike.ts). The picture adds nothing of its own. */
+export type RidePose = Pick<BikeRide, 'lean' | 'wheelie' | 'dive' | 'foot' | 'front' | 'rear'>;
+
+/**
+ * The joints of a bike, from the outside in: standing on the line where the tyres touch, leaning
+ * around that line, front wheel up around the back wheel, and the front fork pressed in.
+ * `frame` holds everything else (y = 0 is the ground, wheels at x = -wx and wx).
+ */
+function makeRig(d: CarDims, wx: number) {
+  const root = new THREE.Group(), stand = new THREE.Group(), lean = new THREE.Group(), pop = new THREE.Group(), press = new THREE.Group(), frame = new THREE.Group();
+  root.add(stand);
+  stand.add(lean);
+  lean.name = 'lean';
+  lean.add(pop);
+  pop.position.x = -wx;
+  pop.add(press);
+  press.position.y = d.wheelR;
+  press.add(frame);
+  frame.position.set(wx, -d.wheelR, 0);
+  const rest = -groundOffset(d.wheelR);
+  let roll = 0, last = 0;
+  /** `wheel`: the front wheel, which stays down when the fork is pressed in. */
+  const set = (pose: RidePose, wheel: THREE.Object3D) => {
+    stand.position.y = (pose.front + pose.rear) / 2;
+    stand.rotation.z = Math.atan2(pose.front - pose.rear, d.wheelbase);
+    lean.rotation.x = pose.lean;
+    pop.rotation.z = pose.wheelie;
+    press.rotation.z = -pose.dive;
+    wheel.position.y = d.wheelR + 2 * wx * Math.sin(pose.dive);
+  };
+  /** Other players, of whom we only get speed and steering: the same sum for the lean. */
+  const guess = (speed: number, steer: number, dt: number): RidePose => {
+    const foot = Math.abs(speed) < 0.4 ? 1 : 0;
+    roll += ((foot ? -0.12 : bendLean(speed, steer, d.wheelbase)) - roll) * Math.min(1, dt * 9);
+    return { lean: roll, wheelie: 0, dive: 0, foot, front: rest, rear: rest };
+  };
+  /** The handlebar turns in the bend, a touch the other way while the bike tips in. */
+  const bar = (steer: number, leanNow: number, dt: number) => {
+    const tip = dt > 0 ? (leanNow - last) / dt : 0;
+    last = leanNow;
+    return steer + Math.max(-0.12, Math.min(0.12, tip * 0.05));
+  };
+  return { root, frame, set, guess, bar };
+}
 
 export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
   if (spec.bike === 'city') return buildCityBike(spec, paint);
@@ -18,9 +64,6 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
   const body = material(paint || spec.colors[0]), dark = material(0x1d1f22), metal = material(0xb8bec4);
     const all: THREE.Material[] = [body, dark, metal];
 
-  /** Leans as a whole, around the line where the tyres touch the ground (y = 0 inside). */
-  const lean = new THREE.Group();
-  lean.position.y = -groundOffset(d.wheelR);
   const add = (parent: THREE.Object3D, shape: THREE.BufferGeometry, mat: THREE.Material, size: [number, number, number], x: number, y: number, z = 0, tilt = 0) => {
     const m = new THREE.Mesh(shape, mat);
     m.scale.set(...size);
@@ -31,7 +74,8 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
     return m;
   };
 
-  const r = d.wheelR, wx = sport ? 0.72 : 0.66; // the wheels you see (the physics ones are wider apart)
+  const r = d.wheelR, wx = sport ? 0.72 : 0.66; // the wheels you see (the physics ones are further apart)
+  const rig = makeRig(d, wx), lean = rig.frame;
   const front = new THREE.Group(); // turns when steering
   front.position.x = wx;
   lean.add(front);
@@ -73,21 +117,22 @@ export function buildBikeModel(spec: CarSpec, paint = 0): CarModel {
   mount.scale.setScalar(0.65);
   lean.add(mount);
 
-  let roll = 0, spin = 0;
+  let spin = 0, footed = false;
   return {
-    body: new THREE.Group().add(lean),
+    body: rig.root,
     wheels: [0, 1, 2, 3].map(() => new THREE.Group()), // the bike draws its own two
     wheelOutset: 0,
     mount,
     seated: (on) => (rider.group.visible = on),
     dress: rider.dress,
-    animate(speed, steer) {
-      const target = -Math.max(-0.6, Math.min(0.6, Math.atan((speed * speed * Math.tan(steer)) / (d.wheelbase * 9.81))));
-      roll += (target - roll) * 0.15;
-      lean.rotation.x = roll;
-      front.rotation.y = steer;
-      spin -= speed / 60 / r;
+    animate(speed, steer, dt = 1 / 60, ride) {
+      const pose = ride ?? rig.guess(speed, steer, dt);
+      rig.set(pose, spinners[1]);
+      front.rotation.y = rig.bar(steer, pose.lean, dt);
+      spin -= (speed * dt) / r;
       for (const s of spinners) s.rotation.z = spin;
+      if (pose.foot > 0.01 || footed) rider.toon.pose({ name: 'ride', crank: 0, low: true, foot: pose.foot });
+      footed = pose.foot > 0.01;
     },
     setPaint: (hex) => body.color.setHex(hex || spec.colors[0]),
     setOpacity: (v) => {
@@ -102,8 +147,6 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
   const material = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.15 });
   const frame = material(paint || spec.colors[0]), dark = material(0x1d1f22), metal = material(0xb8bec4);
     const all: THREE.Material[] = [frame, dark, metal];
-  const lean = new THREE.Group();
-  lean.position.y = -groundOffset(d.wheelR);
   const add = (parent: THREE.Object3D, shape: THREE.BufferGeometry, mat: THREE.Material, size: [number, number, number], x: number, y: number, z = 0, tilt = 0) => {
     const m = new THREE.Mesh(shape, mat);
     m.scale.set(...size);
@@ -124,6 +167,7 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
     bar(add(parent, box, mat, [1, w, w], 0, 0, z), ax, ay, bx, by);
 
   const r = d.wheelR, wx = 0.56;
+  const rig = makeRig(d, wx), lean = rig.frame;
   const front = new THREE.Group();
   front.position.x = wx;
   lean.add(front);
@@ -150,7 +194,7 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
 
   const rider = makeRider(all, -0.26, 0.47);
   lean.add(rider.group);
-  const pedal = (crank: number) => rider.toon.pose({ name: 'ride', crank });
+  const pedal = (crank: number, foot = 0) => rider.toon.pose({ name: 'ride', crank, foot });
   pedal(0);
 
   const mount = new THREE.Group(); // the egg or animal rides on the carrier
@@ -158,21 +202,22 @@ function buildCityBike(spec: CarSpec, paint: number): CarModel {
   mount.scale.setScalar(0.55);
   lean.add(mount);
 
-  let roll = 0, spin = 0, crank = 0;
+  let spin = 0, crank = 0, footed = false;
   return {
-    body: new THREE.Group().add(lean),
+    body: rig.root,
     wheels: [0, 1, 2, 3].map(() => new THREE.Group()),
     wheelOutset: 0,
     mount,
     seated: (on) => (rider.group.visible = on),
     dress: rider.dress,
-    animate(speed, steer) {
-      const target = -Math.max(-0.3, Math.min(0.3, Math.atan((speed * speed * Math.tan(steer)) / (d.wheelbase * 9.81))));
-      roll += (target - roll) * 0.15;
-      lean.rotation.x = roll;
-      front.rotation.y = steer;
-      spin -= speed / 60 / r;
+    animate(speed, steer, dt = 1 / 60, ride) {
+      const pose = ride ?? rig.guess(speed, steer, dt);
+      rig.set(pose, spinners[1]);
+      front.rotation.y = rig.bar(steer, pose.lean, dt);
+      spin -= (speed * dt) / r;
       for (const s of spinners) s.rotation.z = spin;
+      if (Math.abs(speed) > 0.3 || pose.foot > 0.01 || footed) pedal((crank -= speed * dt * 1.7), pose.foot);
+      footed = pose.foot > 0.01;
       if (Math.abs(speed) > 0.3) pedal((crank -= (speed / 60) * 1.7));
     },
     setPaint: (hex) => frame.color.setHex(hex || spec.colors[0]),
