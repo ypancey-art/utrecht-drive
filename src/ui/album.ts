@@ -1,6 +1,7 @@
 import { SPOTS } from '../game/spots';
+import { HOMES, homeName } from '../game/homes';
 import * as THREE from 'three';
-import { t } from '../i18n';
+import { t, getLang } from '../i18n';
 import { ANIMALS, EGGS, type AnimalId } from '../game/eggs';
 import type { Progress } from '../game/progress';
 import { makeAnimal } from '../art/eggMeshes';
@@ -70,6 +71,13 @@ export function openAlbum(p: Progress, onChange: () => void, onGuide: (track: nu
       grid,
       ...tracks,
       h('p', {}, t('spotsFound', { a: p.spots.length, b: SPOTS.length })),
+      h('h3', {}, t('homesTitle')),
+      h('p', {}, t('homesFound', { a: p.homes.length, b: HOMES.length })),
+      h('div', { class: 'album homes' }, ...HOMES.map((o) => {
+        const seen = p.homes.includes(o.id), css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+        return h('div', { class: seen ? 'home' : 'home missing', style: seen ? `background: linear-gradient(${css(o.wall)} 62%, ${css(o.floor)} 62%)` : '' },
+          h('span', {}, o.icon), h('b', {}, seen ? homeName(o, getLang()) + (p.homesPlayed.includes(o.id) ? ' ⭐' : '') : '?'));
+      })),
       h('div', { class: 'row foot' }, button(t('close_album'), () => {
         close();
         resolve();

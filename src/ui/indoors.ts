@@ -3,16 +3,18 @@
 import * as THREE from 'three';
 import { t, getLang } from '../i18n';
 import { line, joke } from '../i18n/chat';
-import { roomFor, step, entry, reach, Doorways, SHOPS, type Room, type Furniture, type Doorway } from '../game/interiors';
+import { HOMES, HOME_COINS, ALL_HOMES_COINS } from '../game/homes';
+import { homePlay } from './homePlay';
+import { buildFurniture, buildShell, free } from '../art/homeMeshes';
+import { homeOf, roomFor, step, entry, reach, Doorways, SHOPS, type Room, type Furniture, type Doorway } from '../game/interiors';
 import { CLOTHES, SLOTS, type Slot, type Garment } from '../game/wardrobe';
 import type { Progress } from '../game/progress';
 import type { DriveInput } from '../game/car';
 import type { Walker } from '../game/walker';
 import { makeHero } from '../art/peopleMeshes';
-import { makeRider } from '../art/eggMeshes';
 import { sound } from '../audio/sound';
 import { isKey } from '../game/keys';
-import { h, button, mathGate, toast, isOpen } from './ui';
+import { h, button, mathGate, toast, isOpen, confetti } from './ui';
 import { buildDoor, buildShop } from '../art/doorMeshes';
 import { bubble } from './talk';
 import type { Option } from './onFoot';
@@ -35,16 +37,16 @@ interface Deps {
 
 /** From how far away you see the doors that open (m). */
 const SEE = 72;
-const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
 
 export function indoors(d: Deps) {
   const fade = h('div', { id: 'fade' });
   const useBtn = button('', () => (useBtn.blur(), use()), 'hidden');
   useBtn.id = 'use-btn';
   const box = bubble();
+  const play = homePlay();
   const shopEl = h('div', { id: 'shop', class: 'hidden' });
   document.body.append(fade, useBtn, shopEl);
-  window.addEventListener('keydown', (e) => isKey(e, 'use') && inside && !isOpen() && !useBtn.classList.contains('hidden') && use());
+  window.addEventListener('keydown', (e) => isKey(e, 'use') && inside && !isOpen() && !play.playing && !useBtn.classList.contains('hidden') && use());
 
   // Doors on the walls outside: only the ones around you. The three shops are always there.
   interface Shown { group: THREE.Group; mark: THREE.Sprite; dispose?: () => void }
@@ -65,7 +67,7 @@ export function indoors(d: Deps) {
         look.dispose?.();
         shown.delete(door);
       }
-    for (const door of near) if (!shown.has(door)) put(door, buildDoor(door.id));
+    for (const door of near) if (!shown.has(door)) put(door, buildDoor(door.id, HOMES[homeOf(door)]));
   }
   /** The floating signs: the nearest few, bobbing, smaller again when you are close. */
   function showMarks(x: number, z: number, few: number, open: boolean) {
@@ -94,9 +96,13 @@ export function indoors(d: Deps) {
     room: Room;
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
+    /** Holds the hero: a machine may shrink you. */
+    body: THREE.Group;
     hero: ReturnType<typeof makeHero>;
     meshes: Map<Furniture, THREE.Object3D>;
-    people: ReturnType<typeof makeHero>[];
+    people: { figure: ReturnType<typeof makeHero>; f: Furniture; size: THREE.Group }[];
+    /** 0 = the whole room, 1 = close to what you play with. */
+    zoom: number;
     x: number;
     z: number;
     heading: number;
@@ -104,8 +110,9 @@ export function indoors(d: Deps) {
     jump: number;
     lit: boolean;
   } = null;
+  const look = new THREE.Vector3();
   const raided = new Set<number>(); // cupboards already emptied this session
-  let busyT = 0;
+  let helloT = 0;
 
   function build(room: Room) {
     const scene = new THREE.Scene();
@@ -114,61 +121,21 @@ export function indoors(d: Deps) {
     const sun = new THREE.DirectionalLight(0xfff0d0, 2.1);
     sun.position.set(2, 6, 4);
     scene.add(hemi, sun);
-    const block = (parent: THREE.Object3D, w: number, hh: number, dd: number, color: number, x: number, y: number, z: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, dd), lambert(color));
-      m.position.set(x, y, z);
-      m.userData.own = true; // made for this room: freed when you leave
-      parent.add(m);
-      return m;
-    };
-    const { w, d: depth } = room;
-    block(scene, w, 0.2, depth, room.floor, 0, -0.1, 0);
-    block(scene, w, 3, 0.2, room.wall, 0, 1.5, -depth / 2 - 0.1);
-    for (const s of [-1, 1]) block(scene, 0.2, 3, depth, room.wall, (s * (w + 0.2)) / 2, 1.5, 0);
-    for (const x of [-w / 4, w / 4]) block(scene, 1.3, 1.1, 0.05, 0x9fd4ff, x, 1.9, -depth / 2 + 0.02);
+    const upside = HOMES[room.home]?.id === 'upside';
+    buildShell(scene, room, upside ? 3.9 : 3.2);
     const meshes = new Map<Furniture, THREE.Object3D>();
-    const people: ReturnType<typeof makeHero>[] = [];
+    const people: { figure: ReturnType<typeof makeHero>; f: Furniture; size: THREE.Group }[] = [];
     for (const f of room.items) {
-      const g = new THREE.Group();
-      g.position.set(f.x, 0, f.z);
-      const b = (bw: number, bh: number, bd: number, color: number, x = 0, y = bh / 2, z = 0) => block(g, bw, bh, bd, color, x, y, z);
       if (f.shape === 'person') {
-        const p = makeHero(scene);
-        p.update(0, f.x, 0, f.z, Math.PI / 2, 0, false);
-        meshes.set(f, p.root);
-        people.push(p);
+        const size = new THREE.Group();
+        if (HOMES[room.home]?.id === 'giant') size.scale.setScalar(2.1);
+        scene.add(size);
+        const figure = makeHero(size as unknown as THREE.Scene, HOMES[room.home]?.who);
+        meshes.set(f, size);
+        people.push({ figure, f, size });
         continue;
       }
-      if (f.shape === 'cat') {
-        const cat = makeRider(null, 'cat');
-        if (cat) g.add(cat), cat.scale.multiplyScalar(1.3);
-        else b(f.w, f.h, f.d, f.color);
-      } else if (f.shape === 'sofa') {
-        b(f.w, f.h, f.d, f.color);
-        b(f.w, 1.1, 0.25, f.color, 0, 0.55, -f.d / 2 + 0.12);
-        for (const s of [-1, 1]) b(0.25, 0.8, f.d, f.color, (s * (f.w - 0.25)) / 2);
-      } else if (f.shape === 'bed') {
-        b(f.w, 0.35, f.d, 0x8a5a36);
-        b(f.w - 0.1, 0.22, f.d - 0.1, f.color, 0, 0.45);
-        b(f.w - 0.5, 0.18, 0.5, 0xffffff, 0, 0.62, -f.d / 2 + 0.4);
-      } else if (f.shape === 'table' || f.shape === 'counter') {
-        b(f.w, 0.12, f.d, f.color, 0, f.h);
-        for (const x of [-1, 1]) for (const z of [-1, 1]) b(0.12, f.h, 0.12, f.color, x * (f.w / 2 - 0.1), f.h / 2, z * (f.d / 2 - 0.1));
-        if (f.act === 'table') for (const x of [-0.3, 0.3]) b(0.3, 0.12, 0.3, 0xfff6e8, x, f.h + 0.12);
-      } else if (f.shape === 'lamp') {
-        b(0.08, 1.4, 0.08, 0x555555);
-        b(0.55, 0.4, 0.55, f.color, 0, 1.55);
-      } else if (f.shape === 'tv') {
-        b(f.w, 0.5, f.d, 0x8a5a36);
-        b(0.1, 0.8, f.d, f.color, 0, 0.95).name = 'screen';
-      } else if (f.shape === 'rack') {
-        b(f.w, 0.08, f.d, 0x8a5a36, 0, f.h);
-        for (let k = 0; k < 5; k++) b(0.45, 0.9, 0.3, CLOTHES[(k * 3) % CLOTHES.length].color, 0, 0.95, -f.d / 2 + 0.3 + k * 0.45);
-      } else {
-        b(f.w, f.h, f.d, f.color);
-        if (f.shape === 'piano') b(f.w - 0.2, 0.08, 0.25, 0xffffff, 0, 0.85, f.d / 2);
-        if (f.shape === 'fridge') b(0.06, 0.6, 0.06, 0x888888, 0.25, 1.3, f.d / 2);
-      }
+      const g = buildFurniture(f);
       scene.add(g);
       meshes.set(f, g);
     }
@@ -190,27 +157,60 @@ export function indoors(d: Deps) {
 
   function enter(door: Doorway) {
     if (inside || !d.allowed()) return;
-    const room = roomFor(door.id);
+    goInto(roomFor(door.id, Math.max(0, homeOf(door))), door);
+  }
+
+  function goInto(room: Room, door: Doorway) {
     const { scene, meshes, people } = build(room);
-    const hero = makeHero(scene);
+    const body = new THREE.Group();
+    scene.add(body);
+    const hero = makeHero(body as unknown as THREE.Scene);
     const [x, z] = entry(room);
-    inside = { door, room, scene, camera: new THREE.PerspectiveCamera(45, 1, 0.5, 80), hero, meshes, people, x, z, heading: -Math.PI / 2, near: null, jump: 0, lit: true };
+    inside = { door, room, body, zoom: 0, scene, camera: new THREE.PerspectiveCamera(45, 1, 0.5, 80), hero, meshes, people, x, z, heading: -Math.PI / 2, near: null, jump: 0, lit: true };
     dress();
     document.body.classList.add('indoors');
     if (door.shop !== undefined) toast(SHOPS[door.shop].name, 2);
-    else box.show(t('welcome'), [{ label: '✕', act: box.hide }]);
+    else {
+      const home = HOMES[room.home], p = d.progress;
+      box.show(`"${getLang() === 'nl' ? home.hiNl : home.hiEn}"`, [{ label: '✕', act: box.hide }]);
+      helloT = 5;
+      play.enter({ scene, room, meshes, hero, resident: people[0]?.figure ?? null }, room.home, p.grade, () => won(room.home));
+      people[0]?.figure.emote('wave', 2.5);
+      if (!p.homes.includes(home.id)) {
+        p.homes.push(home.id);
+        if (p.homes.length === HOMES.length && !p.homesPrize) {
+          p.homesPrize = true;
+          p.coins += ALL_HOMES_COINS;
+          sound.fanfare();
+          confetti();
+          toast(t('homesAll', { n: ALL_HOMES_COINS }), 6);
+        }
+        d.save();
+      }
+    }
+  }
+
+  /** The game in this home is done: always a party, coins the first time. */
+  function won(n: number) {
+    const p = d.progress, { id, icon } = HOMES[n], first = !p.homesPlayed.includes(id);
+    if (first) {
+      p.homesPlayed.push(id);
+      p.coins += HOME_COINS;
+      d.save();
+    }
+    sound.fanfare();
+    confetti();
+    toast(t(first ? 'homeWon' : 'homeAgain', { i: icon, n: HOME_COINS }), 3);
+    if (id === 'bakery') d.pies(); // the cakes are for throwing, of course
   }
 
   /** Back outside at the same door (the walker never moved). */
   function leave() {
     if (!inside) return;
+    play.leave();
     inside.hero.dispose();
-    for (const p of inside.people) p.dispose();
-    inside.scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || !o.userData.own) return;
-      o.geometry.dispose();
-      (o.material as THREE.Material).dispose();
-    });
+    for (const p of inside.people) p.figure.dispose();
+    free(inside.scene);
     inside = null;
     box.hide();
     shopEl.classList.add('hidden');
@@ -222,8 +222,24 @@ export function indoors(d: Deps) {
 
   function use() {
     const i = inside, f = i?.near;
-    if (!i || !f) return;
+    if (!i || !f || play.playing) return;
     switch (f.act) {
+      case 'star': {
+        box.hide();
+        // Stand beside it, so that you are not in the way.
+        const who = i.people[0]?.f.x ?? 0;
+        for (const side of who < f.x ? [1, -1] : [-1, 1]) {
+          const x = f.x + side * (f.w / 2 + 0.55), z = f.z + f.d / 2 + 0.2;
+          if (step(i.room, x, z, 0, 0.001)[1] !== z) {
+            (i.x = x), (i.z = z), (i.heading = Math.PI / 2);
+            break;
+          }
+        }
+        return play.begin(d.progress.grade, f);
+      }
+      case 'spot':
+        box.hide();
+        return play.touch(f);
       case 'exit':
         return blink(leave);
       case 'resident': {
@@ -231,7 +247,8 @@ export function indoors(d: Deps) {
         if (pick < 0.3 && i.door.shop === undefined)
           return say(t('askParcel'), [{ label: t('favourYes'), act: () => blink(() => (leave(), d.parcel(i.door.out))) }]);
         i.hero.emote('wave');
-        return say(pick < 0.65 ? joke() : line());
+        i.people[0]?.figure.emote('laugh');
+        return say(pick < 0.65 ? joke() : line(), i.room.home >= 0 && !play.star && play.game?.done ? [{ label: t('playAgain'), act: () => (box.hide(), play.begin(d.progress.grade)) }] : []);
       }
       case 'bed':
       case 'sofa':
@@ -243,21 +260,10 @@ export function indoors(d: Deps) {
         for (const o of i.scene.children) if (o instanceof THREE.Light) o.intensity *= i.lit ? 4 : 0.25;
         return sound.boing(2);
       }
-      case 'tv': {
-        const screen = i.meshes.get(f)!.getObjectByName('screen') as THREE.Mesh;
-        const m = screen.material as THREE.MeshLambertMaterial;
-        const on = m.emissive.getHex() === 0;
-        m.emissive.setHex(on ? 0x3aa0ff : 0);
-        return say(on ? t(`tv${1 + Math.floor(Math.random() * 3)}` as 'tv1') : t('tvOff'));
-      }
       case 'fridge':
         sound.coin();
         i.hero.emote('yes');
         return say(t(`snack${1 + Math.floor(Math.random() * 3)}` as 'snack1'));
-      case 'piano':
-        [523, 659, 784, 659, 880, 784].forEach((hz, k) => window.setTimeout(() => sound.boing(hz / 440), k * 180));
-        i.hero.emote('dance');
-        return say(t('piano'));
       case 'cat':
         sound.boing(2.6);
         i.hero.emote('yes');
@@ -280,7 +286,7 @@ export function indoors(d: Deps) {
   }
 
   // --- The shop: tap something to try it on the figure in the room, then buy it. ---
-  function openShop(slot: Slot = 'hat', trying: Garment | null = null) {
+  function openShop(slot: Slot = SLOTS[Math.max(0, inside?.door.shop ?? 0)], trying: Garment | null = null) {
     const i = inside;
     if (!i) return;
     const p = d.progress;
@@ -354,15 +360,19 @@ export function indoors(d: Deps) {
       let list = shop ? d.doorways.shops : [];
       for (let r = 80; !shop && !list.length && r < 1700; r *= 2) list = d.doorways.near(x, z, r).filter((o) => o.shop === undefined);
       const far = (o: Doorway) => Math.hypot(o.out[0] - x, o.out[1] - z);
-      return [...list].sort((a, b) => far(a) - far(b))[0]?.out ?? null;
+      const sorted = [...list].sort((a, b) => far(a) - far(b));
+      if (shop || !sorted.length) return sorted[0]?.out ?? null;
+      // Rather one you have not seen yet, if there is one not too far away.
+      const fresh = d.doorways.near(x, z, far(sorted[0]) + 160).filter((o) => o.shop === undefined && !d.progress.homes.includes(HOMES[homeOf(o)].id)).sort((a, b) => far(a) - far(b));
+      return (fresh[0] ?? sorted[0]).out;
     },
     /** One frame indoors; returns what to draw. */
     frame(dt: number, input: DriveInput, aspect: number) {
       const i = inside!;
-      busyT += dt;
+      if (helloT > 0 && (helloT -= dt) <= 0) box.hide();
       const dx = input.steer, dz = -input.throttle, len = Math.hypot(dx, dz);
       let speed = 0;
-      if (len && !isOpen()) {
+      if (len && !isOpen() && !play.playing) {
         const [x, z] = step(i.room, i.x, i.z, (dx / len) * 3 * dt, (dz / len) * 3 * dt);
         speed = Math.hypot(x - i.x, z - i.z) / Math.max(dt, 1e-3);
         (i.x = x), (i.z = z), (i.heading = Math.atan2(dz, dx));
@@ -377,29 +387,47 @@ export function indoors(d: Deps) {
         if (speed) i.jump = 0;
       }
       const on = y && i.near ? i.near : null;
-      i.hero.update(dt, on ? on.x : i.x, y, on ? on.z : i.z, on ? Math.PI / 2 : i.heading, speed, false);
+      y += play.frame(isOpen() ? 0 : dt, i.x, i.z, input.steer) + play.magic.up;
+      for (const p of i.people) p.figure.update(dt, p.f.x / p.size.scale.x, 0, p.f.z / p.size.scale.x, Math.PI / 2, 0, false);
+      i.body.scale.setScalar(play.magic.size);
+      {
+        const s = play.magic.size;
+        i.hero.update(dt, (on ? on.x : i.x) / s, y / s, (on ? on.z : i.z) / s, on ? Math.PI / 2 : i.heading + play.magic.spin, speed, false);
+      }
       if (!on) {
         i.near = null;
         let best = 0.8;
         for (const f of i.room.items) {
           const far = reach(f, i.x, i.z);
-          if (f.act && far < best) (best = far), (i.near = f);
+          if (f.act && far < best && (f.act !== 'spot' || play.label(f))) (best = far), (i.near = f);
         }
       }
-      const label = i.near && !isOpen() ? t(`use_${i.near.act!}`) : '';
+      const label = !i.near || isOpen() || play.playing ? '' : i.near.act === 'spot' || i.near.act === 'star' ? play.label(i.near) ?? '' : t(`use_${i.near.act!}`);
       useBtn.classList.toggle('hidden', !label);
       if (label && useBtn.textContent !== label) useBtn.textContent = label;
       // Far enough back that the whole room fits, also on a narrow phone.
-      const dist = Math.max(10, (i.room.w * 0.62) / (Math.tan((45 * Math.PI) / 360) * aspect));
+      const dist = Math.max(10.8, (i.room.w * 0.62) / (Math.tan((45 * Math.PI) / 360) * aspect));
       i.camera.aspect = aspect;
       i.camera.updateProjectionMatrix();
-      i.camera.position.set(0, dist * 0.78, dist * 0.66);
-      i.camera.lookAt(0, 0.3, 0.3);
+      // While you play: close to it, and a bit to the front so that it stays above the buttons.
+      const star = play.playing ? play.star ?? i.near : null;
+      i.zoom += ((star ? 1 : 0) - i.zoom) * Math.min(1, dt * 5);
+      if (star) look.set(star.x, star.h, star.z);
+      const k = i.zoom, near = Math.max(5.6, 2.1 / (Math.tan((45 * Math.PI) / 360) * aspect)), far = dist + (near - dist) * k;
+      i.camera.position.set(look.x * k, far * (0.8 - 0.35 * k) + 0.4 * k, (0 + look.z * k) + far * (0.66 + 0.2 * k));
+      i.camera.lookAt(look.x * k, 0.75 + k * (look.y * 0.75 - 1.2), 0.1 * (1 - k) + look.z * k);
       return { scene: i.scene, camera: i.camera };
     },
     enter,
     leave,
     use,
+    play,
+    /** Testing aid: straight into home n, or shop n. */
+    visit(n: number, shop = false) {
+      if (inside) leave();
+      const door: Doorway = shop ? d.doorways.shops[n] : { id: 40 + n * 2, wall: [0, 0], out: [0, 0] };
+      goInto(roomFor(door.id, n), door);
+    },
     get state() {
       return inside;
     },

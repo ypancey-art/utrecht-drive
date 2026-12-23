@@ -261,6 +261,11 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - **Menus**: `src/ui/menu.ts` (tiles, start screen, characters, key overview), `src/ui/bigMap.ts`, looks in `src/theme.css` (positions stay in `style.css`). A button with class `esc` is what Escape does.
 - **Keys**: one table in `src/game/keys.ts`, used by the code, the overview (F1 or ?) and the letters on the tiles. Add a key there; `tests/keys.test.ts` checks for clashes.
 
+## Different houses (2026-12-23)
+- 16 kinds of homes in `src/game/homes.ts` (only add at the end), chosen by the door's place (`homeAt`), same kind never within 40 m. Rooms: `LAYOUTS` in `interiors.ts`, shapes in `src/art/homeMeshes.ts`
+- One game per home: rules in `src/game/homeGames.ts` (each has a `bot`, the tests finish them all), pictures and buttons in `src/ui/homePlay.ts`. Saved: `homes`, `homesPlayed`, `homesPrize`
+- Dev: `?home=1..16`, `?shop=1..3`. Tests: `tests/homes.test.ts`
+
 ## In progress / next
 - PR for branch `people-and-bicycles`
 - Not tried by hand: how the races and walking feel to a child, play-together with someone on foot

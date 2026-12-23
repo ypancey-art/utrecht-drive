@@ -7,13 +7,14 @@ import { gameWorld } from './world';
 import { RoadGraph } from '../src/game/roadGraph';
 import { Doors } from '../src/game/doors';
 import { Doorways, roomFor, step, entry, reach } from '../src/game/interiors';
+import { HOMES } from '../src/game/homes';
 import { Walker } from '../src/game/walker';
 import { clean } from '../src/game/progress';
 import { CLOTHES, wearCode, wearFrom } from '../src/game/wardrobe';
 
 /** Can you walk from the mat to within reach of everything that does something, and back? */
-function usable(id: number) {
-  const room = roomFor(id);
+function usable(id: number, home?: number) {
+  const room = roomFor(id, home);
   const [sx, sz] = entry(room);
   const seen = new Set<string>(), queue: [number, number][] = [[sx, sz]], done = new Set<unknown>();
   while (queue.length) {
@@ -30,7 +31,7 @@ function usable(id: number) {
 test('every kind of room: everything can be reached, and a house always looks the same', () => {
   for (let id = -3; id < 400; id++) assert.ok(usable(id), `room ${id}`);
   assert.deepEqual(roomFor(1234), roomFor(1234));
-  assert.equal(new Set([0, 1, 2, 3].map((i) => roomFor(i).kind)).size, 4);
+  for (let n = 0; n < HOMES.length; n++) for (const id of [4, 5, 6, 7]) assert.ok(usable(id, n), `${HOMES[n].id} (${id})`);
 });
 
 test('at least 100 doors all over the city, each somewhere you can stand', async () => {
@@ -53,7 +54,7 @@ test('at least 100 doors all over the city, each somewhere you can stand', async
   assert.ok(bad <= all.length * 0.03, `${bad} of ${all.length} doors are blocked`);
 
   // Go in and out with the real screen code.
-  const element = (): any => ({ setAttribute() {}, append() {}, addEventListener() {}, remove() {}, replaceChildren() {}, getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }), classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, style: {} });
+  const element = (): any => ({ setAttribute() {}, append() {}, addEventListener() {}, remove() {}, replaceChildren() {}, getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }), classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, style: { setProperty() {} } });
   Object.assign(globalThis, { document: { getElementById: element, createElement: element, body: element(), documentElement: {} }, window: globalThis, addEventListener() {} });
   const { indoors } = await import('../src/ui/indoors');
   const walker = { x: 0, y: 0.87, z: 0 };
@@ -73,6 +74,7 @@ test('at least 100 doors all over the city, each somewhere you can stand', async
         g.addEventListener('dispose', () => live.delete(g));
       }
     });
+    assert.ok(step(house.state!.room, ...entry(house.state!.room), 0, 0.01), 'the way out is free');
     house.leave();
     assert.ok(!house.active && walker.x === d.out[0] && walker.z === d.out[1]);
     sizes.push(live.size);

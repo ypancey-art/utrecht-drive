@@ -175,6 +175,31 @@ class Sound {
     o.stop(t + dur + 0.05);
   }
 
+  /** One note, as on a piano or (pluck) a guitar. */
+  note(freq: number, pluck: boolean) {
+    this.tone(freq, pluck ? 0.9 : 0.5, 0.24, pluck ? 'sawtooth' : 'triangle');
+    this.tone(freq * 2, 0.25, 0.07, 'sine');
+  }
+
+  drum(i: number) {
+    if (i === 3) return this.burst(0.7, 0.3, 'highpass', 6000, 3000);
+    this.tone([90, 150, 210][i], 0.25, 0.5, 'sine');
+    this.burst(0.09, 0.2, 'lowpass', 1800, 300);
+  }
+
+  giggle() {
+    [880, 1040, 940, 1180, 1320].forEach((f, i) => this.tone(f, 0.1, 0.13, 'sine', i * 0.09));
+  }
+
+  puff() {
+    this.burst(0.25, 0.22, 'bandpass', 900, 300);
+  }
+
+  gadget() {
+    [300, 520, 240, 700].forEach((f, i) => this.tone(f, 0.12, 0.12, 'square', i * 0.08));
+    this.burst(0.5, 0.2, 'bandpass', 400, 1600, 0.3);
+  }
+
   /** strength 0..1 */
   crash(strength: number) {
     const s = Math.max(0.15, Math.min(1, strength));
