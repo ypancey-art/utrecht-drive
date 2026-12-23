@@ -109,9 +109,9 @@ export function indoors(d: Deps) {
 
   function build(room: Room) {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1d2330);
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x776655, 2.2);
-    const sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
+    scene.background = new THREE.Color(0x3f8fe0);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xd8b8a0, 3.1);
+    const sun = new THREE.DirectionalLight(0xfff0d0, 2.1);
     sun.position.set(2, 6, 4);
     scene.add(hemi, sun);
     const block = (parent: THREE.Object3D, w: number, hh: number, dd: number, color: number, x: number, y: number, z: number) => {
@@ -134,7 +134,7 @@ export function indoors(d: Deps) {
       const b = (bw: number, bh: number, bd: number, color: number, x = 0, y = bh / 2, z = 0) => block(g, bw, bh, bd, color, x, y, z);
       if (f.shape === 'person') {
         const p = makeHero(scene);
-        p.update(0, f.x, 0, f.z, -Math.PI / 2, 0, false);
+        p.update(0, f.x, 0, f.z, Math.PI / 2, 0, false);
         meshes.set(f, p.root);
         people.push(p);
         continue;

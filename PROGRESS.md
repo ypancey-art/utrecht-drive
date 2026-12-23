@@ -253,6 +253,14 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - Dev: `?talk`, `?bike`, `?pies`; in the console `game.house.enter({id:4,wall:[0,0],out:[0,0]})`
 - Not tried by hand: any of this with real hands, a real phone or old laptop; room games over the real relay
 
+## Zazzy city (2026-12-23)
+- **Look**: `src/art/look.ts` holds sun, shade, sky, fog and the tone curve in one place (chosen: "toy"; "golden" went beige, "pop" went neon). `groundMeshes.ts` paints the ground per tile with patterns and baked city shadows, `facades.ts` draws the façade atlas per building style, water has a shader.
+- **Extras**: `src/game/decor.ts` decides where flowers, gnomes, picnics, bunting, murals, shop names and landmarks go (off streets, paths and run-ups: `tests/decor.test.ts`), `src/art/decorMeshes.ts` builds them bit by bit after the start. Weak devices get about 60%.
+- **People**: `src/game/characters.ts` lists who you can be (only ever add at the end: the position goes over the network) and makes the crowd; `src/art/toonPeople.ts` builds them (one skinned mesh, poses in code). The Kenney model is gone. All walking, running and cycling speeds are in `src/game/speeds.ts`.
+- **Doors**: `Doorways` finds doors from footpaths and from pavements, at most one per 24 m. `src/art/doorMeshes.ts` draws doors, markers and the shop fronts. Every home street now has a door within 60 m (was 51% of spots). On foot the round map shows doors, bicycles, cake stalls, trampolines and people with "!".
+- **Menus**: `src/ui/menu.ts` (tiles, start screen, characters, key overview), `src/ui/bigMap.ts`, looks in `src/theme.css` (positions stay in `style.css`). A button with class `esc` is what Escape does.
+- **Keys**: one table in `src/game/keys.ts`, used by the code, the overview (F1 or ?) and the letters on the tiles. Add a key there; `tests/keys.test.ts` checks for clashes.
+
 ## In progress / next
 - PR for branch `people-and-bicycles`
 - Not tried by hand: how the races and walking feel to a child, play-together with someone on foot

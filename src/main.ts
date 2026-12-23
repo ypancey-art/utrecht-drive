@@ -146,7 +146,7 @@ async function start() {
   // --- Rendering ---
   const canvas = $<HTMLCanvasElement>('game');
   const isTouch = document.body.classList.contains('touch-device') || navigator.maxTouchPoints > 0;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, stencil: true });
   // Retina screens: 1.5x is sharp enough and draws ~45% fewer pixels than 2x.
   let pixelRatio = Math.min(window.devicePixelRatio, 1.5);
   renderer.setPixelRatio(pixelRatio);
@@ -197,6 +197,9 @@ async function start() {
   tileStatic(statics);
   mark('tiles');
   scene.add(statics);
+  // Nothing in here ever moves: no need to walk through it all in every frame.
+  statics.updateMatrixWorld(true);
+  statics.updateMatrixWorld = () => {};
   // Flowers, gnomes, bunting, murals, balloons: nothing you can bump into. Fewer on weak devices.
   const decor = buildDecor(decorSteps(map, scenery.grid, scenery.trees, water, weak ? 0.6 : 1), weak);
   scene.add(decor.group);

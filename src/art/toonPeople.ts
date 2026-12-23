@@ -224,7 +224,7 @@ export class Toon {
     this.skeleton = new THREE.Skeleton(this.bones);
     this.mesh = new THREE.SkinnedMesh(undefined, mat);
     this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false; // the bones decide where it is, not the rest pose
+    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.2); // room for every pose, so nobody has to measure
     this.root.add(this.mesh);
     this.mesh.bind(this.skeleton, new THREE.Matrix4());
     this.dress(figure, wear);

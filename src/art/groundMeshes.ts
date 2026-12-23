@@ -1,6 +1,7 @@
 // The flat ground: grass, parks, paths, pavements, streets and road paint. All layers of one
-// 200 m square are one mesh, painted in order (later pieces go over earlier ones), so the ground
-// costs one draw call per square instead of one per layer.
+// 200 m square are one mesh, so the ground costs one draw call per square instead of one per layer.
+// Later pieces lie on top of earlier ones. They are drawn from the top down, and the stencil buffer
+// skips every pixel that already has its ground, so no pixel is worked out twice.
 import * as THREE from 'three';
 import { MASK_HALF, noiseTexture } from './look';
 
@@ -52,9 +53,9 @@ export class GroundPainter {
     const group = new THREE.Group(), mat = groundMaterial(mask);
     for (const t of this.tiles.values()) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(t.pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(t.col, 3));
-      g.setAttribute('pat', new THREE.BufferAttribute(Uint8Array.from(t.pat), 4, true));
+      g.setAttribute('position', new THREE.BufferAttribute(topDown(t.pos, 9), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(topDown(t.col, 9), 3));
+      g.setAttribute('pat', new THREE.BufferAttribute(Uint8Array.from(topDown(t.pat, 12)), 4, true));
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = -20; // before everything else, without writing depth: no flickering between layers
       m.receiveShadow = true;
@@ -62,6 +63,13 @@ export class GroundPainter {
     }
     return group;
   }
+}
+
+/** The triangles (n numbers each) in the opposite order. */
+function topDown(list: number[], n: number) {
+  const out = new Float32Array(list.length);
+  for (let i = 0; i < list.length; i += n) for (let j = 0; j < n; j++) out[list.length - n - i + j] = list[i + j];
+  return out;
 }
 
 /** Cuts a convex shape (x, z, x, z, ...) at a line along one axis, keeping the side `sign` points to. */
@@ -79,7 +87,7 @@ function clip(r: number[], axis: 0 | 1, at: number, sign: 1 | -1) {
 }
 
 function groundMaterial(mask: THREE.Texture | null) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   mat.onBeforeCompile = (s) => {
     s.uniforms.noiseMap = { value: noiseTexture() };
     s.uniforms.maskMap = { value: mask };
