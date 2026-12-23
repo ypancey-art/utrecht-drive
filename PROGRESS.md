@@ -242,6 +242,10 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 ## Also
 - Menu police chase: escaping now also needs 120 m distance from where it began. Traffic test is seeded
 
+## Different houses (2026-12-23)
+- 16 kinds of homes in `src/game/homes.ts` (only add at the end), chosen by the door's place (`homeAt`), same kind never within 40 m. Rooms: `LAYOUTS` in `interiors.ts`, shapes in `src/art/homeMeshes.ts`
+- One game per home: rules in `src/game/homeGames.ts` (each has a `bot`, the tests finish them all), pictures and buttons in `src/ui/homePlay.ts`. Saved: `homes`, `homesPlayed`, `homesPrize`
+- Dev: `?home=1..16`, `?shop=1..3`. Tests: `tests/homes.test.ts`
 ## People, bicycles and life on foot (2026-12-22)
 - One button for whatever is nearest: `onFoot.provide(...)` (cars, bicycles, people, stalls, swings, doors)
 - Talking and favours: `src/ui/talk.ts`, `src/game/favours.ts`, lines in `src/i18n/chat.ts`. Held people (`People.hold`) are never recycled
@@ -261,10 +265,6 @@ Review found the static site clean (npm audit 0, no secrets in history, no inner
 - **Menus**: `src/ui/menu.ts` (tiles, start screen, characters, key overview), `src/ui/bigMap.ts`, looks in `src/theme.css` (positions stay in `style.css`). A button with class `esc` is what Escape does.
 - **Keys**: one table in `src/game/keys.ts`, used by the code, the overview (F1 or ?) and the letters on the tiles. Add a key there; `tests/keys.test.ts` checks for clashes.
 
-## Different houses (2026-12-23)
-- 16 kinds of homes in `src/game/homes.ts` (only add at the end), chosen by the door's place (`homeAt`), same kind never within 40 m. Rooms: `LAYOUTS` in `interiors.ts`, shapes in `src/art/homeMeshes.ts`
-- One game per home: rules in `src/game/homeGames.ts` (each has a `bot`, the tests finish them all), pictures and buttons in `src/ui/homePlay.ts`. Saved: `homes`, `homesPlayed`, `homesPrize`
-- Dev: `?home=1..16`, `?shop=1..3`. Tests: `tests/homes.test.ts`
 ## Real motorbikes (2026-12-23)
 - `src/game/bike.ts` (`BikeRide`, `car.ride`) is the one truth for scooter, motorbike and bicycle; `src/art/bikeModel.ts` only draws it. Two tyres in one line; the hidden body is kept square on the surface and the bike leans over it by atan(v x turning / g), at most about 46 degrees (steering is limited to match; stunt tracks allow more, recognised by their friction 0)
 - Landings are judged against the slope: more than 35 degrees of roll, 45 of pitch, 55 of skid (or a very hard drop or knock) = a real fall. Falling: body lies down and slides, the rider (`src/art/tumble.ts`) tumbles, after 1.8 s (bicycle 1.5 s) upright on a level, dry, free spot off the rails (`safeSpot`, `mapGround`). There is nothing in between
