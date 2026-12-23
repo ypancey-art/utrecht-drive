@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { makeWorld } from '../src/game/makeWorld';
 import { Stunts } from '../src/game/stunts';
 import { Car } from '../src/game/car';
 import { CARS } from '../src/game/cars';
@@ -32,8 +33,7 @@ test('loops in a row make a loop combo', () => {
 /** A flat world with the player driving fast past a parked car `gap` metres to its side. */
 async function pass(gap: number) {
   await RAPIER.init();
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  world.timestep = 1 / 60;
+  const world = makeWorld();
   world.createCollider(RAPIER.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, -0.5, 0));
   const spec = CARS.find((c) => c.id === 'sport')!;
   const car = new Car(world, spec.stats, spec.dims), other = new Car(world, spec.stats, spec.dims);
