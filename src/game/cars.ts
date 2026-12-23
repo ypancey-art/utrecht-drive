@@ -80,21 +80,21 @@ export const CARS: CarSpec[] = [
     stats: { mass: 1450, engineForce: 8700, brakeForce: 150, maxSpeed: 46, maxSteer: 0.5, grip: 3.9 },
     armour: 1.45,
   },
-  // Motorbikes. Under the hood still four wheel contacts, set wide and long (much bigger than the
-  // bike you see), so they never fall over or flip backwards off a ramp.
+  // Motorbikes. Four wheel contacts, but in one line like two tyres; game/bike.ts keeps them upright,
+  // leans them into bends and lets them fall.
   {
     id: 'scooter', name: 'Scooter', model: '', bike: 'scooter', price: 150,
     colors: [0x35b8c9, 0xf2efe6, 0xd8413a, 0xf2c14e, 0x1e1f22],
-    stats: { mass: 1100, engineForce: 3300, brakeForce: 88, maxSpeed: 29, maxSteer: 0.68, grip: 3.3 },
+    stats: { mass: 1100, engineForce: 3300, brakeForce: 50, maxSpeed: 29, maxSteer: 0.68, grip: 3.3 },
     armour: 1.3,
-    dims: { length: 3.2, width: 1.4, height: 1.8, wheelR: 0.33, wheelbase: 2.6, track: 0.65, bike: 'scooter' },
+    dims: { length: 2.1, width: 0.7, height: 1.8, wheelR: 0.33, wheelbase: 2.1, track: 0.08, bike: 'scooter' },
   },
   {
     id: 'motorbike', name: 'Motor', model: '', bike: 'sport', price: 700,
     colors: [0xd8231f, 0x1d5fd1, 0x35d07f, 0xff7a1a, 0x1b1c1f],
-    stats: { mass: 1100, engineForce: 3960, brakeForce: 121, maxSpeed: 44, maxSteer: 0.55, grip: 3.8 },
+    stats: { mass: 1100, engineForce: 3960, brakeForce: 56, maxSpeed: 44, maxSteer: 0.55, grip: 3.8 },
     armour: 1.5,
-    dims: { length: 3.2, width: 1.4, height: 1.75, wheelR: 0.33, wheelbase: 2.6, track: 0.65, bike: 'sport' },
+    dims: { length: 2.1, width: 0.7, height: 1.75, wheelR: 0.33, wheelbase: 2.1, track: 0.08, bike: 'sport' },
   },
   // Premium editions: same bodies, stronger engines and special paint. They cost more coins and more sums.
   {
@@ -137,13 +137,13 @@ export const POLICE: CarSpec = {
 };
 
 /** The city bicycle: borrowed on the street, never sold, so it is not one of CARS. Same physics as
- *  the motorbikes (four wheel contacts set wider than what you see), only smaller and gentler. */
+ *  the motorbikes, only smaller and gentler. */
 export const BICYCLE: CarSpec = {
   id: 'bicycle', name: 'Fiets', model: '', bike: 'city', price: 0,
   colors: [0x1e1f22, 0xd8413a, 0x2f7fd8, 0x43a75b, 0xf2efe6, 0xf2c14e],
-  stats: { mass: 1100, engineForce: 2500, brakeForce: 110, maxSpeed: 10.5, maxSteer: 0.75, grip: 3.3 },
+  stats: { mass: 1100, engineForce: 2500, brakeForce: 42, maxSpeed: 10.5, maxSteer: 0.75, grip: 3.3 },
   armour: 1,
-  dims: { length: 2.1, width: 1, height: 1.8, wheelR: 0.34, wheelbase: 1.6, track: 0.45, bike: 'city' },
+  dims: { length: 1.6, width: 0.6, height: 1.8, wheelR: 0.34, wheelbase: 1.4, track: 0.08, bike: 'city' },
 };
 
 export const carById = (id: string) => (id === BICYCLE.id ? BICYCLE : CARS.find((c) => c.id === id) ?? CARS[0]);
