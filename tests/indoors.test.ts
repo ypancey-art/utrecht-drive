@@ -42,6 +42,14 @@ test('at least 100 doors all over the city, each somewhere you can stand', async
   assert.equal(all.filter((d) => d.shop !== undefined).length, 3, 'three shops');
   let bad = 0;
   for (const d of all) if (water.contains(d.out[0], d.out[1]) || !Walker.fits(world, d.out[0], 0, d.out[1])) bad++;
+  // In the streets where people live there is always a door that opens within 60 m.
+  for (const r of map.roads) {
+    if (!['residential', 'living_street'].includes(r.kind)) continue;
+    for (const [x, z] of r.pts) {
+      if (Math.hypot(x, z) > 720 || !map.buildings.some((b) => b.pts.some((p) => Math.hypot(p[0] - x, p[1] - z) < 30))) continue;
+      assert.ok(all.some((d) => Math.hypot(d.out[0] - x, d.out[1] - z) < 60), `no door near ${x.toFixed()},${z.toFixed()}`);
+    }
+  }
   assert.ok(bad <= all.length * 0.03, `${bad} of ${all.length} doors are blocked`);
 
   // Go in and out with the real screen code.
@@ -58,7 +66,8 @@ test('at least 100 doors all over the city, each somewhere you can stand', async
     house.enter(d);
     for (let i = 0; i < 20; i++) house.frame(1 / 30, { throttle: 1, steer: i < 10 ? 1 : -1, handbrake: false }, 1.6);
     house.state!.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh && !live.has(o.geometry)) {
+      // (People's shapes are kept and shared: there is a fixed number of them.)
+      if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !live.has(o.geometry)) {
         const g = o.geometry;
         live.add(g);
         g.addEventListener('dispose', () => live.delete(g));

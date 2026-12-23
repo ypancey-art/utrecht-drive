@@ -222,6 +222,23 @@ class Sound {
     this.tone(120, 0.35, 0.2, 'sawtooth', 0.12);
   }
 
+  /** A button. */
+  tick() {
+    this.tone(720, 0.05, 0.09, 'triangle');
+    this.tone(1080, 0.06, 0.07, 'triangle', 0.03);
+  }
+
+  /** A screen opens. */
+  pop() {
+    this.tone(330, 0.09, 0.1, 'sine');
+    this.tone(620, 0.12, 0.1, 'sine', 0.05);
+  }
+
+  /** Something won. */
+  fanfare() {
+    [67, 72, 76, 79, 84].forEach((n, i) => this.tone(midi(n), i === 4 ? 0.5 : 0.18, 0.16, 'triangle', i * 0.09));
+  }
+
   horn() {
     this.tone(415, 0.5, 0.12, 'square');
     this.tone(523, 0.5, 0.1, 'square');

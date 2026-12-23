@@ -16,7 +16,7 @@ export interface CarModel {
   mount?: THREE.Object3D; // where the egg or animal rides (bikes; cars: the roof)
   animate?(speed: number, steer: number): void; // bikes: lean, steer and turn the wheels
   seated?(on: boolean): void; // bikes: with or without a rider
-  dress?(wear: Wear): void; // bikes: the clothes you can see on the rider
+  dress?(wear: Wear, who: string): void; // bikes: the clothes you can see on the rider
   wheelOutset: number;
   setPaint: (color: number) => void;
   setOpacity: (v: number) => void;
@@ -256,6 +256,7 @@ export function buildCarModel(spec: CarSpec, paint = 0, opts: { police?: boolean
 export function disposeCarModel(model: CarModel) {
   for (const root of [model.body, ...model.wheels])
     root.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); // a rider
       const m = (o as THREE.Mesh).material;
       if (m) for (const mm of Array.isArray(m) ? m : [m]) mm.dispose();
     });

@@ -123,8 +123,9 @@ export function buildTrees(trees: Tree[]): TreeGroup {
     for (let i = 0; i < p.count; i++) (lo = Math.min(lo, p.getY(i))), (hi = Math.max(hi, p.getY(i)));
     const c = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-      const v = 0.62 + 0.45 * ((p.getY(i) - lo) / (hi - lo));
-      c.set([v, v, v], i * 3);
+      // Cool and dark underneath, warm and sunny on top.
+      const v = (p.getY(i) - lo) / (hi - lo);
+      c.set([0.5 + 0.8 * v, 0.62 + 0.5 * v, 0.72 + 0.1 * v], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     g.computeVertexNormals();
@@ -162,7 +163,9 @@ export function buildTrees(trees: Tree[]): TreeGroup {
     const n = counters[t.kind]++;
     mesh.setMatrixAt(n, group.matrixFor(i, false));
     const greens = t.kind === 2 ? palette.pine : t.kind === 3 ? palette.willow : palette.leaves;
-    mesh.setColorAt(n, col.setHex(greens[(i * 7) % greens.length]));
+    // Some of the small round trees are in blossom.
+    const small = t.kind === 0 && t.h < 11 && i % 5 < 2;
+    mesh.setColorAt(n, col.setHex(small ? palette.blossom[i % palette.blossom.length] : greens[(i * 7) % greens.length]));
   });
   group.add(trunks, ...crownMeshes);
   return group;
@@ -197,7 +200,7 @@ export function buildGreenery(hedges: { pts: [number, number][]; h: number }[], 
   const group = new THREE.Group();
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const HEDGE = [0x355f2a, 0x3d6a2e, 0x2f5627, 0x44712f];
+  const HEDGE = [0x3f9a3a, 0x55ad3c, 0x2f8f4a, 0x6bb83f];
   const parts: THREE.BufferGeometry[] = [];
   const paint = (g: THREE.BufferGeometry, hex: number) => {
     const c = col.setHex(hex);
@@ -245,8 +248,8 @@ export function buildGreenery(hedges: { pts: [number, number][]; h: number }[], 
     return c;
   };
   const bushes: { x: number; z: number; s: number; hex: number }[] = [];
-  const BUSH = [0x3f6c2d, 0x4a7832, 0x365f2b, 0x56803a, 0x5e6f2c];
-  const FLOWER = [0xd6455a, 0xf2c14e, 0xe983b0, 0xffffff, 0x8e5bd1];
+  const BUSH = [0x4fae3a, 0x6cc23f, 0x3c9c46, 0x8acb3c, 0x4fae3a, 0xff7fb0, 0xffd23b];
+  const FLOWER = [0xff3f5f, 0xffc92e, 0xff7fbf, 0xffffff, 0xa05cf0];
   for (const { pts, flowers } of shrubs) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of pts) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x)), (z0 = Math.min(z0, z)), (z1 = Math.max(z1, z));

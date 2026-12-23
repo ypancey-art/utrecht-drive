@@ -22,7 +22,7 @@ interface Deps {
   world: RAPIER.World;
   items: Item[];
   trampolines: { x: number; z: number }[];
-  play: (s: Script | null, action?: ScriptAction) => void;
+  play: (s: Script | null, action?: ScriptAction, seat?: 'swing' | 'slide' | null) => void;
   heroEmote: (name: 'yes' | 'dance') => void;
   coins: (n: number) => void;
 }
@@ -91,7 +91,7 @@ export function playFun(d: Deps) {
       sound.boing(1.4);
       land(p, [at(2.8), before]);
       return false;
-    });
+    }, null, 'slide');
   }
 
   function swing(it: Item, w: Walker) {
@@ -123,6 +123,7 @@ export function playFun(d: Deps) {
         return true;
       },
       { label: t('swingOff'), act: () => (off = true) },
+      'swing',
     );
   }
 

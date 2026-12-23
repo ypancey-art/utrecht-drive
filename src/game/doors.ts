@@ -67,9 +67,11 @@ export class Doors {
   }
 
   private clear(x: number, z: number, q: Pt, d: number, walls: Set<Wall>) {
+    for (const w of walls) if (crosses(x, z, q[0], q[1], w)) return false;
+    let last: Pt[] | null = null; // (a building's walls come one after the other)
     for (const w of walls) {
-      if (crosses(x, z, q[0], q[1], w)) return false;
-      if (w.building && pointInPolygon(q[0], q[1], w.building)) return false;
+      if (w.building && w.building !== last && pointInPolygon(q[0], q[1], w.building)) return false;
+      last = w.building;
     }
     for (let t = 0; t <= d; t += 0.7) {
       const sx = q[0] + ((x - q[0]) * t) / (d || 1), sz = q[1] + ((z - q[1]) * t) / (d || 1);

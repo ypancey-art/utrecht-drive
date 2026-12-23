@@ -10,9 +10,10 @@ import type { DriveInput } from '../game/car';
 import type { Walker } from '../game/walker';
 import { makeHero } from '../art/peopleMeshes';
 import { makeRider } from '../art/eggMeshes';
-import { clothes } from '../art/wardrobeMeshes';
 import { sound } from '../audio/sound';
+import { isKey } from '../game/keys';
 import { h, button, mathGate, toast, isOpen } from './ui';
+import { buildDoor, buildShop } from '../art/doorMeshes';
 import { bubble } from './talk';
 import type { Option } from './onFoot';
 
@@ -32,6 +33,8 @@ interface Deps {
   dressed: () => void;
 }
 
+/** From how far away you see the doors that open (m). */
+const SEE = 72;
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
 
 export function indoors(d: Deps) {
@@ -41,51 +44,49 @@ export function indoors(d: Deps) {
   const box = bubble();
   const shopEl = h('div', { id: 'shop', class: 'hidden' });
   document.body.append(fade, useBtn, shopEl);
-  window.addEventListener('keydown', (e) => e.code === 'KeyE' && !e.repeat && inside && !isOpen() && !useBtn.classList.contains('hidden') && use());
+  window.addEventListener('keydown', (e) => isKey(e, 'use') && inside && !isOpen() && !useBtn.classList.contains('hidden') && use());
 
-  // Doors and mats on the walls outside: only the few near you.
-  const doorGeo = new THREE.BoxGeometry(1.1, 2.2, 0.12), matGeo = new THREE.BoxGeometry(1.2, 0.04, 0.6);
-  const doorMats = [0x2f6f8f, 0x8a1c22, 0x2e6b3a, 0xf2c14e].map(lambert), shopMat = lambert(0xff5d8f), mat = lambert(0x6b5a45);
-  const shown = new Map<Doorway, THREE.Group>();
-  let sweep = 0;
+  // Doors on the walls outside: only the ones around you. The three shops are always there.
+  interface Shown { group: THREE.Group; mark: THREE.Sprite; dispose?: () => void }
+  const shown = new Map<Doorway, Shown>();
+  let sweep = 0, clock = 0;
+  function put(door: Doorway, look: Shown) {
+    look.group.position.set(door.wall[0], 0, door.wall[1]);
+    look.group.rotation.y = Math.atan2(door.out[0] - door.wall[0], door.out[1] - door.wall[1]);
+    d.scene.add(look.group);
+    shown.set(door, look);
+  }
+  for (const door of d.doorways.shops) put(door, buildShop(door.shop!, SHOPS[door.shop!].name));
   function showDoors(x: number, z: number) {
-    const near = d.doorways.near(x, z, 45);
-    for (const [door, g] of shown)
-      if (!near.includes(door)) {
-        g.removeFromParent();
-        g.traverse((o) => o instanceof THREE.Sprite && (o.material.map?.dispose(), o.material.dispose()));
+    const near = d.doorways.near(x, z, SEE, 4);
+    for (const [door, look] of shown)
+      if (door.shop === undefined && !near.includes(door)) {
+        look.group.removeFromParent();
+        look.dispose?.();
         shown.delete(door);
       }
-    for (const door of near) {
-      if (shown.has(door)) continue;
-      const g = new THREE.Group();
-      const panel = new THREE.Mesh(doorGeo, door.shop !== undefined ? shopMat : doorMats[door.id % 4]);
-      panel.position.set(0, 1.1, -0.3);
-      const rug = new THREE.Mesh(matGeo, mat);
-      rug.position.set(0, 0.03, 0.1);
-      g.add(panel, rug);
-      if (door.shop !== undefined) g.add(sign(SHOPS[door.shop].name));
-      g.position.set(door.wall[0], 0, door.wall[1]);
-      g.rotation.y = Math.atan2(door.out[0] - door.wall[0], door.out[1] - door.wall[1]);
-      d.scene.add(g);
-      shown.set(door, g);
-    }
+    for (const door of near) if (!shown.has(door)) put(door, buildDoor(door.id));
   }
-  function sign(name: string) {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 64;
-    const g = c.getContext('2d')!;
-    g.fillStyle = '#1d2330';
-    g.fillRect(0, 0, 256, 64);
-    g.fillStyle = '#ffd21f';
-    g.font = 'bold 30px system-ui, sans-serif';
-    g.textAlign = 'center';
-    g.fillText(name, 128, 42);
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
-    s.scale.set(3, 0.75, 1);
-    s.position.set(0, 2.8, 0);
-    return s;
+  /** The floating signs: the nearest few, bobbing, smaller again when you are close. */
+  function showMarks(x: number, z: number, few: number, open: boolean) {
+    const houses: [number, Shown][] = [];
+    for (const [door, look] of shown) {
+      const far = Math.hypot(door.out[0] - x, door.out[1] - z), bob = Math.sin(clock * 2.4 + door.wall[0]);
+      if (door.shop !== undefined) {
+        look.group.visible = far < 420;
+        look.mark.visible = far < 260;
+        const s = Math.min(1.5, Math.max(0.35, far / 60));
+        look.mark.scale.set(4 * s, 5 * s, 1);
+        look.mark.position.set(0, 5.2 + 2.5 * s + Math.max(0, s - 0.5) * 7 + bob * 0.25, 0.4);
+      } else {
+        const s = Math.max(0, Math.min(1, (far - 4) / 5, (SEE - 8 - far) / 8)) * Math.max(1, far / 38);
+        look.mark.visible = false;
+        look.mark.scale.set(1.5 * s, 1.88 * s, 1);
+        look.mark.position.set(0, 3.2 + 0.94 * s + bob * 0.14, 0.4);
+        if (s > 0.02) houses.push([far, look]);
+      }
+    }
+    if (open) for (const [, look] of houses.sort((a, b) => a[0] - b[0]).slice(0, few)) look.mark.visible = true;
   }
 
   let inside: null | {
@@ -108,9 +109,9 @@ export function indoors(d: Deps) {
 
   function build(room: Room) {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1d2330);
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x776655, 2.2);
-    const sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
+    scene.background = new THREE.Color(0x3f8fe0);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xd8b8a0, 3.1);
+    const sun = new THREE.DirectionalLight(0xfff0d0, 2.1);
     sun.position.set(2, 6, 4);
     scene.add(hemi, sun);
     const block = (parent: THREE.Object3D, w: number, hh: number, dd: number, color: number, x: number, y: number, z: number) => {
@@ -133,7 +134,7 @@ export function indoors(d: Deps) {
       const b = (bw: number, bh: number, bd: number, color: number, x = 0, y = bh / 2, z = 0) => block(g, bw, bh, bd, color, x, y, z);
       if (f.shape === 'person') {
         const p = makeHero(scene);
-        p.update(0, f.x, 0, f.z, -Math.PI / 2, 0, false);
+        p.update(0, f.x, 0, f.z, Math.PI / 2, 0, false);
         meshes.set(f, p.root);
         people.push(p);
         continue;
@@ -176,7 +177,7 @@ export function indoors(d: Deps) {
 
   function dress() {
     if (!inside) return;
-    inside.hero.dress(clothes(d.progress.wear));
+    inside.hero.dress(d.progress.wear, d.progress.who);
   }
 
   function blink(fn: () => void) {
@@ -286,7 +287,7 @@ export function indoors(d: Deps) {
     i.heading = Math.PI / 2; // turn to the mirror (that's you)
     if (shopEl.classList.contains('hidden')) (i.x = 0), (i.z = 0.6); // step into the middle of the shop
     document.body.classList.add('shopping');
-    i.hero.dress(clothes(trying ? { ...p.wear, [trying.slot]: trying.id } : p.wear));
+    i.hero.dress(trying ? { ...p.wear, [trying.slot]: trying.id } : p.wear, p.who);
     const tabs = h('div', { class: 'row' }, ...SLOTS.map((s) => button(t(`slot_${s}`), () => openShop(s), s === slot ? 'primary' : '')));
     const list = h('div', { class: 'row list' }, ...CLOTHES.filter((c) => c.slot === slot).map((c) =>
       button(`${c[getLang()]} ${p.clothes.includes(c.id) ? (p.wear[c.slot] === c.id ? '✓' : '') : `🪙${c.price}`}`, () => openShop(slot, c), c === trying ? 'primary' : '')));
@@ -340,10 +341,20 @@ export function indoors(d: Deps) {
       return null;
     },
     /** Once per frame outside. */
-    outside(dt: number, x: number, z: number) {
-      if ((sweep -= dt) > 0) return;
-      sweep = 1;
-      showDoors(x, z);
+    outside(dt: number, x: number, z: number, walking = true) {
+      clock += dt;
+      if ((sweep -= dt) <= 0) {
+        showDoors(x, z);
+        sweep = d.doorways.complete ? 0.4 : 0; // still looking: go on in the next frame
+      }
+      showMarks(x, z, walking ? 7 : 4, d.allowed());
+    },
+    /** Where the nearest front door (or shop) is, for the arrow. */
+    find(x: number, z: number, shop: boolean): [number, number] | null {
+      let list = shop ? d.doorways.shops : [];
+      for (let r = 80; !shop && !list.length && r < 1700; r *= 2) list = d.doorways.near(x, z, r).filter((o) => o.shop === undefined);
+      const far = (o: Doorway) => Math.hypot(o.out[0] - x, o.out[1] - z);
+      return [...list].sort((a, b) => far(a) - far(b))[0]?.out ?? null;
     },
     /** One frame indoors; returns what to draw. */
     frame(dt: number, input: DriveInput, aspect: number) {
@@ -392,6 +403,7 @@ export function indoors(d: Deps) {
     get state() {
       return inside;
     },
-    doors: () => [...shown.keys()],
+    doors: (x: number, z: number, radius: number) => [...shown.keys()].filter((o) => o.shop === undefined && Math.hypot(o.out[0] - x, o.out[1] - z) < radius).map((o) => o.out),
+    shopAt: (i: number) => d.doorways.shops.find((o) => o.shop === i)?.out ?? null,
   };
 }

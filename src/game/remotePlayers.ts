@@ -5,7 +5,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels';
 import { carById } from './cars';
 import { makeHero } from '../art/peopleMeshes';
-import { clothes } from '../art/wardrobeMeshes';
+import { characterFrom } from './characters';
 import { wearFrom } from './wardrobe';
 import type { PlayerInfo, Pose } from '../net/room';
 
@@ -65,12 +65,12 @@ export class RemotePlayers {
     model.body.add(tag);
     model.body.visible = false;
     for (const w of model.wheels) w.visible = false;
-    model.dress?.(wearFrom(info.wear));
+    model.dress?.(wearFrom(info.wear), characterFrom(info.who));
     this.scene.add(model.body, ...model.wheels);
     const hero = info.foot ? makeHero(this.scene) : null;
     if (hero) {
-      hero.dress(clothes(wearFrom(info.wear)));
-      tag.position.y = 2.3;
+      hero.dress(wearFrom(info.wear), characterFrom(info.who));
+      tag.position.y = 2.7;
       hero.root.add(tag);
       hero.root.visible = false;
     }

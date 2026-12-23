@@ -24,6 +24,8 @@ export const STREET_LOOKS: Rule[] = [
   { street: 'Zamenhofdreef', years: [1960, 1972], minH: 12, look: 'flatSand' }, // sand concrete, long window bands
   { street: 'Zamenhofdreef', years: [1969, 1972], maxH: 6.5, look: 'shops' }, // shopfronts
   { street: 'Zamenhofdreef', years: [1969, 1972], minH: 6.5, maxH: 12, look: 'row70' }, // brick, glass balconies
+  // Winkelcentrum Overvecht: shopfronts all around
+  { street: 'Roelantdreef', years: [1960, 2020], maxH: 13, look: 'shops' },
   // Tiberdreef by the station (Street View, Jul 2026)
   { street: 'Tiberdreef', years: [1995, 2005], minH: 12, look: 'brickOffice' }, // red brick, square windows
   // Moldaudreef (Street View, Jun 2026)

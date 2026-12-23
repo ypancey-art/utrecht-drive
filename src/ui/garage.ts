@@ -4,8 +4,9 @@ import { CARS, UPGRADE_KINDS, UPGRADE_COST, UPGRADE_PROBLEMS, PAINT_COST, upgrad
 import { upgradesFor, type Progress } from '../game/progress';
 import { buildCarModel } from '../art/carModels';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { sound } from '../audio/sound';
 import { groundOffset } from '../game/car';
-import { h, button, modal, mathGate, toast } from './ui';
+import { h, button, confetti, modal, mathGate, toast } from './ui';
 
 const NEW_CAR_PROBLEMS = 6;
 
@@ -28,7 +29,7 @@ function preview(canvas: HTMLCanvasElement) {
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
   scene.add(sun);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2e343e, roughness: 0.35, metalness: 0.1 }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffd23b, roughness: 0.5, metalness: 0.1 }));
   floor.receiveShadow = true;
   scene.add(floor);
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
@@ -79,12 +80,12 @@ export function openGarage(p: Progress, grade: Progress['grade'], onChange: () =
     const tabs = h('div', { class: 'tabs' });
     const info = h('div', { class: 'garage-info' });
     const coins = h('div', { class: 'coins-big' });
-    const close = modal(h('div', { class: 'garage-head' }, h('h2', {}, t('garage')), coins), tabs, canvas, info,
-      h('div', { class: 'row' }, button(t('close'), () => {
+    const close = modal(h('div', { class: 'garage-head' }, h('h2', {}, `🏎️ ${t('garage')}`), coins), tabs, canvas, info,
+      h('div', { class: 'row foot' }, button(t('close'), () => {
         view.dispose();
         close();
         resolve();
-      }, 'primary')));
+      }, 'primary big esc')));
     const view = preview(canvas);
     const save = () => {
       onChange();
@@ -126,6 +127,8 @@ export function openGarage(p: Progress, grade: Progress['grade'], onChange: () =
           if (await gate(sums, spec.price)) {
             p.owned.push(spec.id);
             p.carId = spec.id;
+            confetti();
+            sound.fanfare();
             save();
           }
         }, 'primary')));
@@ -144,6 +147,8 @@ export function openGarage(p: Progress, grade: Progress['grade'], onChange: () =
             : button(t('upgrade', { n: `🪙 ${UPGRADE_COST[lvl]} · ✏️ ${UPGRADE_PROBLEMS[lvl]}` }), async () => {
               if (await gate(UPGRADE_PROBLEMS[lvl], UPGRADE_COST[lvl])) {
                 u[kind] = lvl + 1;
+                confetti();
+                sound.fanfare();
                 save();
               }
             });

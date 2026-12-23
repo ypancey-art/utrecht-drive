@@ -48,3 +48,19 @@ test('pedestrians only appear or vanish at a wall, or where the player cannot se
   assert.ok(out > 20 && in_ > 4, `came out ${out}, went in ${in_}`);
   assert.ok(total / samples > 34, `average ${total / samples} people`);
 });
+
+test('a horn makes walkers in front of you hop aside, and they come back', async () => {
+  const { map } = await gameWorld();
+  const graph = new RoadGraph(map, false, (r) => !r.tunnel && ['footway', 'pedestrian', 'path'].includes(r.kind));
+  const people = new People(graph, graph, () => ({ sync() {}, dispose() {} }), 0);
+  const front = people.placeAt('walker', 8, 0.5, 0), behind = people.placeAt('walker', -12, 0, 0);
+  assert.equal(people.startle(0, 0, 0), 1);
+  assert.equal(people.startle(0, 0, 0), 0, 'not twice at once');
+  let far = 0;
+  for (let i = 0; i < 60 * 4; i++) {
+    people.update(1 / 60, 0, 0, 0, 0);
+    far = Math.max(far, Math.hypot(front.x - 8, front.z - 0.5));
+  }
+  assert.ok(far > 0.8 && far < 4, `${far} m aside`);
+  assert.ok(!front.hop && !front.emote && !behind.hop);
+});

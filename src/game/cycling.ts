@@ -1,8 +1,9 @@
-// Pedalling: about 20 km/h, faster when you sprint (Shift, or keep pedalling), and a bell on the
+// Pedalling: about 25 km/h, faster when you sprint (Shift, or keep pedalling), and a bell on the
 // handbrake control.
 import type { Car, DriveInput } from './car';
+import { PEDAL, PEDAL_HARD } from './speeds';
 
-export const CRUISE = 5.6, SPRINT = 8.4; // m/s
+export const CRUISE = PEDAL, SPRINT = PEDAL_HARD;
 
 export class Cycling {
   private held = 0;

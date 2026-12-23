@@ -9,20 +9,9 @@ import { RAIL_H, RAIL_DECK, type Dyke } from '../game/railway';
 export const WATER_Y = -0.7; // water surface sits below street level
 const BED_Y = -1.8;
 const BRIDGE_EXTRA = 4; // bridges are this much wider than the road
-import { MAP_HALF_SIZE } from '../game/mapData';
 import { palette } from './palette';
-
-// Flat layers are drawn in this order without writing depth, so they never z-fight.
-const LAYER = { ground: -20, green: -19, water: -18, path: -17, cycle: -16.5, rail: -16, pavement: -15, road: -14, marking: -13 };
-
-function flatMesh(geo: THREE.BufferGeometry | null, color: number, order: number) {
-  if (!geo) return null;
-  const mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, depthWrite: false });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.renderOrder = order;
-  mesh.receiveShadow = true;
-  return mesh;
-}
+import { GroundPainter } from './groundMeshes';
+import { clock, look, noiseTexture } from './look';
 
 function toGeometry(pos: number[]): THREE.BufferGeometry | null {
   if (!pos.length) return null;
@@ -301,6 +290,31 @@ function bridges(segs: ReturnType<typeof bridgeSegments>): THREE.Group {
   return g;
 }
 
+/** Bright turquoise water with drifting waves, sparkles in the sun and the sky in the distance. */
+function waterMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ color: palette.water, transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.noiseMap = { value: noiseTexture() };
+    s.uniforms.clock = clock;
+    s.uniforms.skyColor = { value: new THREE.Color(look.zenith).lerp(new THREE.Color(look.horizon), 0.45) };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvXZ = position.xz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vXZ; uniform sampler2D noiseMap; uniform float clock; uniform vec3 skyColor;')
+      .replace('#include <color_fragment>', `
+        float a = texture2D( noiseMap, vXZ / vec2( 31.0, 19.0 ) + vec2( clock * 0.012, clock * 0.007 ) ).r;
+        float b = texture2D( noiseMap, vXZ / vec2( 17.0, 27.0 ) - vec2( clock * 0.010, clock * 0.014 ) ).r;
+        float wave = a + b;
+        diffuseColor.rgb *= 0.82 + 0.4 * smoothstep( 0.75, 1.2, wave );
+        float flat01 = 1.0 - abs( normalize( vViewPosition ).y ); // looking along the water: more sky`)
+      .replace('#include <opaque_fragment>', `
+        outgoingLight = mix( outgoingLight, skyColor, 0.45 * pow( flat01, 5.0 ) );
+        float line = 1.0 - smoothstep( 0.012, 0.03, abs( wave - 1.02 ) ); // thin cartoon wave lines
+        outgoingLight += vec3( 0.5, 0.62, 0.6 ) * line * clamp( 1.0 - length( vViewPosition ) / 160.0, 0.0, 1.0 );
+        #include <opaque_fragment>`);
+  };
+  return mat;
+}
+
 /** Sunken water: bed, banks and a see-through surface. */
 function waterHole(map: MapData, water: WaterMap): THREE.Group {
   const g = new THREE.Group();
@@ -310,7 +324,7 @@ function waterHole(map: MapData, water: WaterMap): THREE.Group {
   const bed = new THREE.Mesh(area.clone().translate(0, BED_Y, 0), new THREE.MeshLambertMaterial({ color: palette.waterBed, side: THREE.DoubleSide }));
   const surface = new THREE.Mesh(
     area.clone().translate(0, WATER_Y, 0),
-    new THREE.MeshLambertMaterial({ color: palette.water, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false }),
+    waterMaterial(),
   );
   surface.receiveShadow = true;
   // Only real banks: skip edge pieces with water on both sides (where a ditch joins a canal).
@@ -320,8 +334,14 @@ function waterHole(map: MapData, water: WaterMap): THREE.Group {
     return !(water.contains(mx + nx, mz + nz) && water.contains(mx - nx, mz - nz));
   });
   const banks = walls(edges, BED_Y, 0.02);
+  if (banks) {
+    // Sandy stone at the rim, warm brick towards the water.
+    const y = banks.getAttribute('position'), c = new Float32Array(y.count * 3), top = new THREE.Color(0xf2dcb4), low = new THREE.Color(palette.bank).multiplyScalar(0.8);
+    for (let i = 0; i < y.count; i++) (y.getY(i) > -1 ? top : low).toArray(c, i * 3);
+    banks.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  }
   g.add(bed, surface);
-  if (banks) g.add(new THREE.Mesh(banks, new THREE.MeshLambertMaterial({ color: palette.bank, side: THREE.DoubleSide })));
+  if (banks) g.add(new THREE.Mesh(banks, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   return g;
 }
 
@@ -365,23 +385,86 @@ function kerbs(roads: Road[], grid: RoadGrid, water: WaterMap): THREE.Group {
   return g;
 }
 
-export function buildMapMeshes(map: MapData, grid: RoadGrid, water: WaterMap, dyke: Dyke, decks?: ReturnType<typeof bridgeSegments>): THREE.Group {
+/** Zebra crossings where a path or cycle path crosses a street: one place per crossing. */
+export function zebras(map: MapData, water: WaterMap) {
+  const cells = new Map<string, [number, number, number, number, Road][]>();
+  for (const r of map.roads) {
+    if (!r.drivable || r.tunnel || r.bridge || r.kind === 'service' || r.width < 5) continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i];
+      for (let x = Math.floor(Math.min(ax, bx) / 50); x <= Math.floor(Math.max(ax, bx) / 50); x++)
+        for (let z = Math.floor(Math.min(az, bz) / 50); z <= Math.floor(Math.max(az, bz) / 50); z++)
+          (cells.get(`${x},${z}`) ?? cells.set(`${x},${z}`, []).get(`${x},${z}`)!).push([ax, az, bx, bz, r]);
+    }
+  }
+  const out: { x: number; z: number; ux: number; uz: number; width: number }[] = [];
+  for (const r of map.roads) {
+    if (r.drivable || r.bridge || r.tunnel) continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [px, pz] = r.pts[i - 1], [qx, qz] = r.pts[i];
+      for (const [ax, az, bx, bz, road] of cells.get(`${Math.floor((px + qx) / 100)},${Math.floor((pz + qz) / 100)}`) ?? []) {
+        const rx = qx - px, rz = qz - pz, sx = bx - ax, sz = bz - az, d = rx * sz - rz * sx;
+        const len = Math.hypot(sx, sz);
+        if (Math.abs(d) < 0.6 * Math.hypot(rx, rz) * len) continue; // only paths that really cross
+        const t = ((ax - px) * sz - (az - pz) * sx) / d, u = ((ax - px) * rz - (az - pz) * rx) / d;
+        if (t < 0 || t > 1 || u * len < 3 || (1 - u) * len < 3) continue;
+        const x = ax + sx * u, z = az + sz * u;
+        if (water.contains(x, z) || out.some((o) => Math.hypot(o.x - x, o.z - z) < 28)) continue;
+        out.push({ x, z, ux: sx / len, uz: sz / len, width: road.width });
+      }
+    }
+  }
+  return out;
+}
+
+const RAINBOW = [0xff4d4d, 0xff9a2e, 0xffd93b, 0x3ecf6a, 0x33a8ff, 0xa463f2];
+export function buildMapMeshes(map: MapData, grid: RoadGrid, water: WaterMap, dyke: Dyke, decks?: ReturnType<typeof bridgeSegments>, mask: THREE.Texture | null = null): THREE.Group {
   const group = new THREE.Group();
-  const size = MAP_HALF_SIZE * 2 + 400;
-  const ground = new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2);
   const add = (m: THREE.Object3D | null) => m && group.add(m);
   const streets = map.roads.filter((r) => r.drivable && !r.tunnel);
 
-  add(flatMesh(ground, palette.ground, LAYER.ground));
-  add(flatMesh(polygons([...map.green, ...map.woods]), palette.green, LAYER.green));
-  add(flatMesh(ribbons(map.roads.filter((r) => !r.drivable && r.kind !== 'cycleway')), palette.path, LAYER.path));
-  add(flatMesh(ribbons(map.roads.filter((r) => !r.drivable && r.kind === 'cycleway')), palette.cycle, LAYER.cycle));
+  const ground = new GroundPainter();
+  const paint = (geo: THREE.BufferGeometry | null, ...how: [Parameters<GroundPainter['add']>[1], Parameters<GroundPainter['add']>[2]]) =>
+    geo && ground.add((geo.index ? geo.toNonIndexed() : geo).getAttribute('position').array, ...how);
+  const E = 1000;
+  ground.add([-E, 0, -E, E, 0, E, E, 0, -E, -E, 0, -E, -E, 0, E, E, 0, E], palette.ground, [0.8, 0, 0, 0.35]);
+  paint(polygons([...map.green, ...map.woods]), palette.green, [1, 0, 0, 1]);
+  // A paved square with big painted dots around the shops, instead of a lawn.
+  const shops = map.buildings.filter((b) => b.look === 'shops');
+  paint(ribbons(shops.map((b) => ({ pts: b.pts, width: 15 }))), palette.pavement, [0, 0.3, 1, 0]);
+  const dots: number[][] = RAINBOW.map(() => []);
+  shops.forEach((b, n) => {
+    for (let i = 1; i < b.pts.length; i++) {
+      const [ax, az] = b.pts[i - 1], [bx, bz] = b.pts[i], len = Math.hypot(bx - ax, bz - az);
+      for (let d = 2; d < len; d += 3.4)
+        for (const side of [-1, 1]) {
+          const o = side * (3 + 2.6 * Math.abs(Math.sin(d * 1.7 + i))), x = ax + ((bx - ax) * d) / len - ((bz - az) / len) * o, z = az + ((bz - az) * d) / len + ((bx - ax) / len) * o, r = 0.45 + 0.45 * Math.abs(Math.sin(d * 5.1));
+          for (let k = 0; k < 10; k++) dots[(n + Math.floor(d)) % 6].push(x, 0, z, x + Math.cos(k * 0.6283) * r, 0, z + Math.sin(k * 0.6283) * r, x + Math.cos((k + 1) * 0.6283) * r, 0, z + Math.sin((k + 1) * 0.6283) * r);
+        }
+    }
+  });
+  dots.forEach((d, i) => ground.add(d, RAINBOW[i], [0, 0.4, 0.6, 0]));
+  paint(ribbons(map.roads.filter((r) => !r.drivable && r.kind !== 'cycleway')), palette.path, [0, 0.4, 0.8, 0]);
+  paint(ribbons(map.roads.filter((r) => !r.drivable && r.kind === 'cycleway')), palette.cycle, [0, 0.8, 0, 0]);
   add(railways(map.rails, dyke));
   // Pavements: a wider light strip under the bigger streets.
   const paved = streets.filter((r) => r.kind !== 'service' && r.width >= 4.5);
-  add(flatMesh(ribbons(paved.map((r) => ({ pts: r.pts, width: r.width + 3.5 }))), palette.pavement, LAYER.pavement));
-  add(flatMesh(ribbons(streets), palette.road, LAYER.road));
-  add(flatMesh(laneMarkings(streets), palette.marking, LAYER.marking));
+  paint(ribbons(paved.map((r) => ({ pts: r.pts, width: r.width + 3.5 }))), palette.pavement, [0, 0.3, 1, 0]);
+  paint(ribbons(streets), palette.road, [0, 1, 0, 0]);
+  paint(laneMarkings(streets), palette.marking, [0, 0, 0, 0]);
+  // Zebra crossings; every fourth one is a rainbow.
+  zebras(map, water).forEach((c, n) => {
+    const bars = Math.floor((c.width - 0.6) / 1.0), pos: number[] = [];
+    for (let i = 0; i < bars; i++) {
+      const o = (i - (bars - 1) / 2) * 1.0, L = 1.6, W = 0.27;
+      const P = (a: number, b: number) => [c.x + c.ux * a - c.uz * (o + b), 0, c.z + c.uz * a + c.ux * (o + b)];
+      const quad = [...P(-L, -W), ...P(L, -W), ...P(L, W), ...P(-L, -W), ...P(L, W), ...P(-L, W)];
+      if (n % 4 === 1) ground.add(quad, RAINBOW[i % 6], [0, 0.3, 0, 0]);
+      else pos.push(...quad);
+    }
+    ground.add(pos, palette.marking, [0, 0.3, 0, 0]);
+  });
+  add(ground.build(mask));
   add(waterHole(map, water));
   add(bridges(decks ?? bridgeSegments(map, water, grid)));
   add(kerbs(streets, grid, water));

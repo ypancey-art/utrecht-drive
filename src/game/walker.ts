@@ -1,14 +1,13 @@
 // The player on foot. A capsule moved by Rapier's character controller: it slides along walls,
 // steps up kerbs and small steps, and is a sensor, so it never pushes a car (or gets pushed).
 import RAPIER from '@dimforge/rapier3d-compat';
+import { BACK, BOUNCE_GRAVITY, GRAVITY, JUMP, PICK_UP, RUN, TURN, WALK } from './speeds';
 
 export interface WalkInput { move: number; turn: number; run: boolean; jump: boolean }
 
-export const WALK = 3.2, RUN = 7;
 const HALF = 0.5, R = 0.35;
 /** Capsule centre above the feet. */
 export const EYE = HALF + R;
-const GRAVITY = 14, JUMP = 5.5;
 
 export interface Traffic { x: number; z: number; vx: number; vz: number }
 export interface Water { contains(x: number, z: number): boolean }
@@ -26,6 +25,8 @@ export class Walker {
   speed = 0;
   airborne = false;
   private vy = 0;
+  private pace = 0; // signed speed along the heading
+  private pull = GRAVITY;
   private hop = { x: 0, z: 0, t: 0 };
   private dry: { x: number; y: number; z: number };
 
@@ -64,10 +65,13 @@ export class Walker {
 
   /** One physics step. Returns true when you fell in the water (and are put back on land). */
   step(dt: number, input: WalkInput): boolean {
-    this.heading += input.turn * 2.8 * dt;
-    const speed = input.move > 0 ? (input.run ? RUN : WALK) : input.move < 0 ? -2 : 0;
+    this.heading += input.turn * TURN * dt;
+    const want = input.move > 0 ? (input.run ? RUN : WALK) : input.move < 0 ? -BACK : 0;
+    this.pace += Math.max(-PICK_UP * 1.5 * dt, Math.min(PICK_UP * dt, want - this.pace));
+    if (want >= 0 && this.pace < 0) this.pace = 0;
+    const speed = this.pace;
     if (input.jump && !this.airborne) this.vy = JUMP;
-    this.vy = Math.max(-20, this.vy - GRAVITY * dt);
+    this.vy = Math.max(-20, this.vy - this.pull * dt);
     let dx = Math.cos(this.heading) * speed * dt, dz = Math.sin(this.heading) * speed * dt;
     if (this.hop.t > 0) {
       this.hop.t -= dt;
@@ -86,7 +90,12 @@ export class Walker {
     const onGround = this.y <= floor + 0.001 && this.vy <= 0;
     if (onGround) this.y = floor;
     this.airborne = !onGround && !this.controller.computedGrounded();
-    if (!this.airborne && this.vy < 0) this.vy = 0;
+    if (!this.airborne) {
+      if (this.vy < 0) this.vy = 0;
+      this.pull = GRAVITY;
+    }
+    // Against a wall you don't keep your speed.
+    if (Math.abs(this.pace) > this.speed + 1.5) this.pace = Math.sign(this.pace) * (this.speed + 1.5);
     this.collider.setTranslation({ x: this.x, y: this.y, z: this.z });
     const wet = this.water.contains(this.x, this.z) && !this.onStreet(this.x, this.z);
     if (this.y - EYE < 0.3 && wet) {
@@ -102,6 +111,7 @@ export class Walker {
 
   /** A trampoline: up you go. */
   bounce(vy: number) {
+    this.pull = BOUNCE_GRAVITY;
     this.vy = vy;
     this.airborne = true;
   }
@@ -110,11 +120,12 @@ export class Walker {
   set(x: number, y: number, z: number, vy = 0) {
     this.moveTo(x, y, z);
     this.vy = vy;
+    if (vy > 0) this.pull = BOUNCE_GRAVITY;
     this.airborne = vy > 0;
   }
 
   private moveTo(x: number, y: number, z: number) {
-    Object.assign(this, { x, y, z, vy: 0, speed: 0 });
+    Object.assign(this, { x, y, z, vy: 0, speed: 0, pace: 0 });
     this.collider.setTranslation({ x, y, z });
   }
 
