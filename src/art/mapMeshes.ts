@@ -11,6 +11,7 @@ const BED_Y = -1.8;
 const BRIDGE_EXTRA = 4; // bridges are this much wider than the road
 import { palette } from './palette';
 import { GroundPainter } from './groundMeshes';
+import { paintFlyPlaces } from './flyMeshes';
 import { clock, look, noiseTexture } from './look';
 
 function toGeometry(pos: number[]): THREE.BufferGeometry | null {
@@ -429,6 +430,7 @@ export function buildMapMeshes(map: MapData, grid: RoadGrid, water: WaterMap, dy
   const E = 1000;
   ground.add([-E, 0, -E, E, 0, E, E, 0, -E, -E, 0, -E, -E, 0, E, E, 0, E], palette.ground, [0.8, 0, 0, 0.35]);
   paint(polygons([...map.green, ...map.woods]), palette.green, [1, 0, 0, 1]);
+  paintFlyPlaces(ground);
   // A paved square with big painted dots around the shops, instead of a lawn.
   const shops = map.buildings.filter((b) => b.look === 'shops');
   paint(ribbons(shops.map((b) => ({ pts: b.pts, width: 15 }))), palette.pavement, [0, 0.3, 1, 0]);

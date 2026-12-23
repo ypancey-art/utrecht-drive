@@ -1,6 +1,6 @@
 import type { DriveInput } from './car';
 
-type Key = 'gas' | 'brake' | 'left' | 'right' | 'handbrake';
+type Key = 'gas' | 'brake' | 'left' | 'right' | 'handbrake' | 'down';
 
 const KEYMAP: Record<string, Key> = {
   ArrowUp: 'gas', KeyW: 'gas',
@@ -8,6 +8,7 @@ const KEYMAP: Record<string, Key> = {
   ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right',
   Space: 'handbrake',
+  ShiftLeft: 'down', ShiftRight: 'down', KeyX: 'down',
 };
 
 /** Keyboard + on-screen touch buttons, merged into one DriveInput. */
@@ -61,6 +62,7 @@ export class Input {
       throttle: (this.has('gas') ? 1 : 0) - (this.has('brake') ? 1 : 0),
       steer: (this.has('right') ? 1 : 0) - (this.has('left') ? 1 : 0),
       handbrake: this.has('handbrake'),
+      down: this.has('down'),
     };
   }
 }

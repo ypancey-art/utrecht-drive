@@ -22,7 +22,7 @@ import { parseMsg, type Msg } from '../game/party';
 import { characterCode, characterFrom } from '../game/characters';
 import { wearCode, wearFrom } from '../game/wardrobe';
 
-export interface PlayerInfo { id: string; nick: Nick; name: string; car: string; paint: number; foot?: boolean; bike?: boolean; wear?: number[]; who?: number }
+export interface PlayerInfo { id: string; nick: Nick; name: string; car: string; paint: number; foot?: boolean; bike?: boolean; wear?: number[]; who?: number; fly?: number } // fly: 1 plane, 2 helicopter, 3 hang glider, 4 parachute (then foot is true too: older games draw a person in the air)
 export type MyInfo = Omit<PlayerInfo, 'id' | 'name'>;
 /** Car pose: x, y, z, quaternion x, y, z, w, speed (m/s), steering (rad). */
 export type Pose = number[];
@@ -235,8 +235,8 @@ export class Room {
       const known = this.players.get(id);
       const car = CARS.some((c) => c.id === d.car) ? String(d.car) : CARS[0].id;
       const paint = Number.isInteger(d.paint) && d.paint! >= 0 && d.paint! <= 0xffffff ? d.paint! : 0;
-      const info: PlayerInfo = { id, nick: d.nick, name: nickName(d.nick), car, paint, foot: d.foot === true, bike: d.bike === true, wear: wearCode(wearFrom(d.wear)), who: characterCode(characterFrom(d.who)) };
-      if (known && known.car === info.car && known.paint === info.paint && known.foot === info.foot && known.bike === info.bike && known.who === info.who && known.wear!.join() === info.wear!.join() && known.nick.join() === info.nick.join()) return;
+      const info: PlayerInfo = { id, nick: d.nick, name: nickName(d.nick), car, paint, foot: d.foot === true, bike: d.bike === true, wear: wearCode(wearFrom(d.wear)), who: characterCode(characterFrom(d.who)), fly: d.foot === true && [1, 2, 3, 4].includes(d.fly!) ? d.fly : undefined };
+      if (known && known.car === info.car && known.paint === info.paint && known.foot === info.foot && known.bike === info.bike && known.fly === info.fly && known.who === info.who && known.wear!.join() === info.wear!.join() && known.nick.join() === info.nick.join()) return;
       this.players.set(id, info);
       if (this.ready) (known ? this.on.info : this.on.join)(info);
     } else if (!this.ready) return;

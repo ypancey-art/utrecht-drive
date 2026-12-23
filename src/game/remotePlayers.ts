@@ -7,6 +7,7 @@ import { carById } from './cars';
 import { Tumbler } from '../art/tumble';
 import type { Fall } from './bike';
 import { makeHero } from '../art/peopleMeshes';
+import { buildAircraft, seatPilot, type AircraftModel } from '../art/aircraftMeshes';
 import { characterFrom } from './characters';
 import { wearFrom } from './wardrobe';
 import type { PlayerInfo, Pose } from '../net/room';
@@ -28,6 +29,8 @@ interface Remote {
   hero: ReturnType<typeof makeHero> | null;
   /** Their bike has gone down: the rider sits beside it. */
   down: { figure: Tumbler; fall: Fall | null } | null;
+  /** Set while they fly. */
+  air: AircraftModel | null;
   tag: THREE.Sprite;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
@@ -51,7 +54,7 @@ export class RemotePlayers {
   /** A walking player's feet. */
   where(id: string) {
     const r = this.list.get(id);
-    return r?.visible && r.info.foot ? { x: r.x, y: r.model.body.position.y - 0.6, z: r.z } : null;
+    return r?.visible && r.info.foot && !r.info.fly ? { x: r.x, y: r.model.body.position.y - 0.6, z: r.z } : null;
   }
   constructor(private scene: THREE.Scene, private world: RAPIER.World) {}
 
@@ -78,9 +81,18 @@ export class RemotePlayers {
       hero.root.add(tag);
       hero.root.visible = false;
     }
+    const air = hero && info.fly ? buildAircraft((['plane', 'heli', 'glider', 'chute'] as const)[info.fly - 1]) : null;
+    if (air && hero) {
+      air.group.visible = false;
+      this.scene.add(air.group);
+      hero.seat(air.seat.pose);
+      tag.position.y = 5.2;
+      tag.scale.set(6.4, 1.6, 1); // readable from further away
+      air.group.add(tag);
+    }
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -50, 0));
     const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.length / 2, 0.4, d.width / 2).setFriction(0.4), body);
-    this.list.set(info.id, { info, hero, down: spec.bike && !info.foot ? { figure: new Tumbler(this.scene), fall: null } : null, model, tag, body, collider, snaps: [], spin: 0, x: 0, z: 0, visible: false, ghost: 0, parked: true });
+    this.list.set(info.id, { info, hero, air, down: spec.bike && !info.foot ? { figure: new Tumbler(this.scene), fall: null } : null, model, tag, body, collider, snaps: [], spin: 0, x: 0, z: 0, visible: false, ghost: 0, parked: true });
   }
 
   /** Car or paint changed: rebuild that car. */
@@ -98,6 +110,8 @@ export class RemotePlayers {
     disposeCarModel(r.model); // the tag's material goes with it, its texture below
     r.tag.material.map?.dispose();
     r.hero?.dispose();
+    r.air?.group.removeFromParent();
+    r.tag.material.dispose();
     r.down?.figure.dispose();
     this.world.removeRigidBody(r.body);
     this.list.delete(id);
@@ -173,11 +187,20 @@ export class RemotePlayers {
       r.model.body.visible = driving;
       for (const w of r.model.wheels) w.visible = driving;
       if (r.hero) r.hero.root.visible = ok && !this.hidden.has(r.info.id);
+      if (r.air) r.air.group.visible = ok && !this.hidden.has(r.info.id);
       if (r.down) this.drawFall(r, ok, dt);
       if (!ok) continue;
       if (r.hero) {
         const p = r.model.body.position, q = r.model.body.quaternion;
         const speed = r.snaps[r.snaps.length - 1].pose[7];
+        if (r.air) {
+          r.air.group.position.set(p.x, p.y - 0.6, p.z);
+          r.air.group.quaternion.copy(q);
+          r.air.update(dt, r.snaps[r.snaps.length - 1].pose[8]);
+          r.hero.update(dt, p.x, p.y - 0.6, p.z, 0, 0, false);
+          seatPilot(r.hero, r.air);
+          continue;
+        }
         r.hero.update(dt, p.x, p.y - 0.6, p.z, -2 * Math.atan2(q.y, q.w), speed, p.y > 2 && speed < 0);
         continue;
       }

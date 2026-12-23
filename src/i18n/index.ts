@@ -1,5 +1,7 @@
 // All player-facing text lives here. Add a language by adding a dictionary with the same keys.
+import { flyEn, flyNl } from './fly';
 const nl = {
+  ...flyNl,
   loading: 'Overvecht laden…',
   hintKeys: 'Pijltjes / WASD = rijden · Spatie = handrem · M = kaart · Esc = menu · ? = alle toetsen',
   map: 'Kaart',
@@ -384,6 +386,7 @@ const nl = {
 };
 type Dict = Record<keyof typeof nl, string>;
 const en: Dict = {
+  ...flyEn,
   jobs: 'City jobs',
   getaway: 'Silly getaways',
   jobsBody: 'Pick a job. The arrow shows you the way.',

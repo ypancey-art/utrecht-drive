@@ -152,13 +152,15 @@ export function keyScreen(): Promise<void> {
     const lang = getLang();
     const row = (k: (typeof KEYS)[number]) => h('div', { class: 'key-row' }, h('span', { class: 'key-icon' }, k.icon), h('span', { class: 'keys' }, ...keyNames(k.id, lang, layout).map((n) => h('kbd', { class: n.length > 2 ? 'key wide' : 'key' }, n))), h('span', { class: 'key-text' }, k[lang]));
     const drive = ['gas', 'brake', 'left', 'right', 'handbrake', 'bell', 'jump', 'sprint'], out = ['getOut', 'use', 'reset', 'horn', 'camera', 'lookBack', 'throw', 'talk'];
+    const inAir = (k: (typeof KEYS)[number]) => k.when.length === 1 && k.when[0] === 'fly';
     const group = (title: string, color: string, ids: (typeof KEYS)[number][]) => h('section', { class: `key-group ${color}` }, h('h3', {}, title), ...ids.map(row));
     const close = modal(
       h('div', { class: 'menu-head' }, h('h2', {}, `⌨️ ${t('keysTitle')}`)),
       h('div', { class: 'key-groups' },
         group(t('keysMove'), 'sky', KEYS.filter((k) => drive.includes(k.id))),
         group(t('keysDo'), 'berry', KEYS.filter((k) => out.includes(k.id))),
-        group(t('keysOpen'), 'leaf', KEYS.filter((k) => !drive.includes(k.id) && !out.includes(k.id)))),
+        group(t('keysFly'), 'sun', KEYS.filter(inAir)),
+        group(t('keysOpen'), 'leaf', KEYS.filter((k) => !drive.includes(k.id) && !out.includes(k.id) && !inAir(k)))),
       h('p', { class: 'muted' }, t('keysSums')),
       h('div', { class: 'row foot' }, button(t('close'), () => {
         close();

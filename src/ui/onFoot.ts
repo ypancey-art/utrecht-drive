@@ -218,7 +218,7 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
     /** Another kind of thing the button can do near the walker. */
     provide: (p: (w: Walker) => Option | null) => providers.push(p),
     /** A slide, swing or other short ride takes over. */
-    play(s: Script | null, action: ScriptAction = null, seat: 'swing' | 'slide' | null = null) {
+    play(s: Script | null, action: ScriptAction = null, seat: 'swing' | 'slide' | 'sit' | null = null) {
       script = s;
       hero?.seat(seat);
       scriptAction = action;
@@ -246,9 +246,9 @@ export function onFoot({ scene, world, map, grid, water, car, isBicycle, borrow,
       }
     },
     /** Once per frame. allowed: standing (almost) still where getting out is fine. */
-    frame(dt: number, x: number, z: number, allowed: boolean) {
+    frame(dt: number, x: number, z: number, allowed: boolean, high = false) {
       canGetOut = allowed;
-      if ((sweep -= dt) <= 0) {
+      if ((sweep -= dt) <= 0 && !high) { // (high in the air nobody needs parked cars)
         populate(x, z, first);
         first = false;
         sweep = 1;

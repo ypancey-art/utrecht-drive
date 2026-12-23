@@ -2,8 +2,8 @@
 // casting shadows. Each one was a few draw calls in the main pass and again in the shadow pass.
 import type * as THREE from 'three';
 
-/** Where the camera is; set by the game every frame. */
-export const viewer = { x: 0, z: 0 };
+/** Where the player is; set by the game every frame. y: how high up in the air (0 on the ground). */
+export const viewer = { x: 0, y: 0, z: 0 };
 
 export const PEOPLE_HIDE = 80; // m: people are about 1.7 m tall, at 80 m that's a few pixels
 export const PEOPLE_SHADOW = 35;
@@ -22,4 +22,4 @@ export function shadowSwitch(roots: THREE.Object3D[]) {
   };
 }
 
-export const distToViewer = (x: number, z: number) => Math.hypot(x - viewer.x, z - viewer.z);
+export const distToViewer = (x: number, z: number) => Math.hypot(x - viewer.x, viewer.y, z - viewer.z);

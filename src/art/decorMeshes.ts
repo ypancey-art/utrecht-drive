@@ -545,14 +545,14 @@ export function buildDecor(places: Generator<void, CityDecor>, weak: boolean) {
   return {
     group,
     get ready() { return !work; },
-    update(t: number, x: number, z: number) {
+    update(t: number, x: number, z: number, high = 0) {
       me.x = x;
       me.z = z;
       if (work) for (const stop = performance.now() + 7; work && performance.now() < stop; ) if (work.next().done) work = null;
       air.update(t);
       if (sails) sails.rotation.x = t * 0.7;
       if (frame++ % 20) return;
-      for (const n of near) n.mesh.visible = Math.hypot(n.x - x, n.z - z) < HIDE;
+      for (const n of near) n.mesh.visible = Math.hypot(n.x - x, n.z - z) < HIDE - high * 2.2;
       for (const s of spray) s.visible = Math.hypot(s.position.x - x, s.position.z - z) < 300;
     },
   };

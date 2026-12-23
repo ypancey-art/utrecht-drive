@@ -20,7 +20,7 @@ export const PAD_R = 6;
 /** Helipads: in the field by the station, in the north park and in the east. */
 export const PADS: [number, number][] = [[100, 70], [-252, -324], [612, -144]];
 
-/** The highest building of the map (60 m): Vader Rijndreef side of the railway. */
+/** The highest building of the map (60 m): of the railway. */
 export const TOWER = {
   roof: 58, // the flat roof
   /** On the roof beside the glider rack. */

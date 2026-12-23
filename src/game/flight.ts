@@ -18,7 +18,7 @@ export const CRASH: Record<Craft, number> = { plane: 13, heli: 13, glider: 8.5 }
 /** Size of the ball that feels for walls, and its height above the wheels or feet. */
 const BODY: Record<Craft, { r: number; up: number }> = { plane: { r: 1.3, up: 1.75 }, heli: { r: 1.5, up: 1.95 }, glider: { r: 0.7, up: 1.25 } };
 
-export interface FlyInput extends DriveInput { down?: boolean } // handbrake = the space bar: up (helicopter), a trick (plane, glider)
+export type FlyInput = DriveInput; // handbrake = the space bar: up (helicopter), a trick (plane, glider)
 export type FlyEvent = 'takeoff' | 'land' | 'bump' | 'crash' | 'edge' | 'ceiling' | 'uneven' | 'trick';
 /** Rising air: how fast it goes up here (m/s), 0 outside the columns. */
 export type Lift = (x: number, y: number, z: number) => number;

@@ -20,7 +20,7 @@ export const DEFAULT_STATS: CarStats = {
   grip: 3,
 };
 
-export interface DriveInput { throttle: number; steer: number; handbrake: boolean }
+export interface DriveInput { throttle: number; steer: number; handbrake: boolean; down?: boolean } // down: only in the air
 
 export interface CarBody { length: number; width: number; wheelR: number; wheelbase: number; track?: number; bike?: string }
 const DEFAULT_BODY: CarBody = { length: 4, width: 1.8, wheelR: 0.4, wheelbase: 2.6 };
