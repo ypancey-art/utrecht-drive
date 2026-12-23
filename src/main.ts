@@ -35,6 +35,7 @@ import { CARS, BICYCLE, POLICE, carById, upgradedStats, armourFactor } from './g
 import { GRADES, loadProgress, saveProgress, upgradesFor } from './game/progress';
 import { buildMapMeshes, bridgeSegments } from './art/mapMeshes';
 import { buildTrees, buildLamps, buildGreenery } from './art/sceneryMeshes';
+import { shadowMaterials } from './art/shadowMaterials';
 import { buildCarModel, loadCarAssets, disposeCarModel, type CarModel } from './art/carModels';
 import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW } from './art/lod';
 import { beam } from './art/markers';
@@ -155,8 +156,10 @@ async function start() {
   // Retina screens: 1.5x is sharp enough and draws ~45% fewer pixels than 2x.
   let pixelRatio = Math.min(window.devicePixelRatio, 1.5);
   renderer.setPixelRatio(pixelRatio);
+  renderer.debug.checkShaderErrors = import.meta.env.DEV; // (asking makes the game wait for the graphics card)
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  shadowMaterials();
   installToneCurve();
   renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = look.exposure;
@@ -213,6 +216,15 @@ async function start() {
   // Flowers, gnomes, bunting, murals, balloons: nothing you can bump into. Fewer on weak devices.
   const decor = buildDecor(decorSteps(map, scenery.grid, scenery.trees, water, weak ? 0.6 : 1), weak);
   scene.add(decor.group);
+
+  // Let the graphics card get its programs ready while we go on with the rest.
+  const warmUp = (...things: THREE.Object3D[]) => {
+    for (const o of things) renderer.compile(o, camera, scene);
+    renderer.getContext().flush();
+  };
+  renderer.compile(scene, camera);
+  renderer.getContext().flush();
+  mark('shaders asked for');
 
   // --- Physics & world logic ---
   const world = makeWorld();
@@ -338,6 +350,7 @@ async function start() {
   let eggHint = 0; // when a driver was last told about a walkers' egg
   scene.add(eggs.mesh);
   buildPlayer();
+  warmUp(model.body, ...model.wheels, eggs.mesh);
 
   const spawn = (fromStation = false) => {
     const station = map.stations[0]?.p ?? [0, 0];

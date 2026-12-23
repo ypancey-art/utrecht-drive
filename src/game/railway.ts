@@ -27,7 +27,8 @@ type Seg = [number, number, number, number];
 const segDist = (x: number, z: number, [ax, az, bx, bz]: Seg) => {
   const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+  const ex = x - ax - dx * t, ez = z - az - dz * t;
+  return Math.sqrt(ex * ex + ez * ez); // (called a million times at the start: Math.hypot is far slower)
 };
 const segClosest = (x: number, z: number, [ax, az, bx, bz]: Seg): Pt => {
   const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
@@ -166,21 +167,32 @@ export function buildDyke(map: MapData): Dyke {
   for (const s of raised) {
     const i0 = Math.max(0, Math.floor((Math.min(s[0], s[2]) - WIDE - x0) / RES)), i1 = Math.min(nx - 1, Math.ceil((Math.max(s[0], s[2]) + WIDE - x0) / RES));
     const j0 = Math.max(0, Math.floor((Math.min(s[1], s[3]) - WIDE - z0) / RES)), j1 = Math.min(nz - 1, Math.ceil((Math.max(s[1], s[3]) + WIDE - z0) / RES));
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
+    const sx = s[2] - s[0], sz = s[3] - s[1], reach = Math.abs((WIDE * Math.sqrt(sx * sx + sz * sz)) / sz);
+    for (let j = j0; j <= j1; j++) {
+      // Of this row only the part within reach of the track (a slanting piece has a big, mostly empty box).
+      const mid = s[0] + ((Z(j) - s[1]) * sx) / sz, near = Math.abs(sz) > 0.01;
+      const from = near ? Math.max(i0, Math.floor((mid - reach - x0) / RES)) : i0, to = near ? Math.min(i1, Math.ceil((mid + reach - x0) / RES)) : i1;
+      for (let i = from; i <= to; i++) {
         const d = segDist(X(i), Z(j), s), k = j * nx + i;
         const h = profile(d, SLOPE), g = profile(d, GENTLE);
         if (h > H[k]) H[k] = h;
         if (g > G[k]) G[k] = g;
       }
+    }
   }
   // Morphological closing (max filter, then min filter) fills the dip between parallel tracks.
   // Separable max / min filters, written as plain loops (this runs on every start).
+  // Most of the grid is empty: only look from the first to the last filled cell of each row.
+  const filled = (src: Float32Array) => {
+    const lo = new Int32Array(nz).fill(nx), hi = new Int32Array(nz).fill(-1);
+    for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) if (src[k] > 0) (lo[j] = Math.min(lo[j], i)), (hi[j] = i);
+    return { lo, hi };
+  };
   const filter = (src: Float32Array, isMax: boolean) => {
-    const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+    const tmp = new Float32Array(src.length), out = new Float32Array(src.length), a = filled(src);
     for (let j = 0; j < nz; j++) {
-      const row = j * nx;
-      for (let i = 0; i < nx; i++) {
+      const row = j * nx, end = Math.min(nx - 1, a.hi[j] + CLOSE);
+      for (let i = Math.max(0, a.lo[j] - CLOSE); i <= end; i++) {
         let v = src[row + i];
         const k1 = Math.min(nx - 1, i + CLOSE);
         for (let k = Math.max(0, i - CLOSE); k <= k1; k++) {
@@ -190,9 +202,12 @@ export function buildDyke(map: MapData): Dyke {
         tmp[row + i] = v;
       }
     }
+    const b = filled(tmp);
     for (let j = 0; j < nz; j++) {
       const k0 = Math.max(0, j - CLOSE), k1 = Math.min(nz - 1, j + CLOSE);
-      for (let i = 0; i < nx; i++) {
+      let from = nx, to = -1;
+      for (let k = k0; k <= k1; k++) (from = Math.min(from, b.lo[k])), (to = Math.max(to, b.hi[k]));
+      for (let i = from; i <= to; i++) {
         let v = tmp[j * nx + i];
         for (let k = k0; k <= k1; k++) {
           const w = tmp[k * nx + i];
@@ -226,14 +241,19 @@ export function buildDyke(map: MapData): Dyke {
     for (const { pts, box } of areas) {
       const i0 = Math.max(0, Math.floor((box[0] - x0) / RES)), i1 = Math.min(nx - 1, Math.ceil((box[2] - x0) / RES));
       const j0 = Math.max(0, Math.floor((box[1] - z0) / RES)), j1 = Math.min(nz - 1, Math.ceil((box[3] - z0) / RES));
-      for (let jj = j0; jj <= j1; jj++) {
-        const z = Z(jj);
-        // Crossings of this row with the polygon, then fill between pairs.
-        const xs: number[] = [];
-        for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
-          const [xa, za] = pts[a], [xb, zb] = pts[b];
-          if (za > z !== zb > z) xs.push(((xb - xa) * (z - za)) / (zb - za) + xa);
+      // Per row: where the outline crosses it, then fill between pairs.
+      const rows: number[][] = [];
+      for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
+        const xa = pts[a][0], za = pts[a][1], xb = pts[b][0], zb = pts[b][1];
+        const j2 = Math.min(j1, Math.ceil((Math.max(za, zb) - z0) / RES));
+        for (let jj = Math.max(j0, Math.floor((Math.min(za, zb) - z0) / RES)); jj <= j2; jj++) {
+          const z = Z(jj);
+          if (za > z !== zb > z) (rows[jj - j0] ??= []).push(((xb - xa) * (z - za)) / (zb - za) + xa);
         }
+      }
+      for (let jj = j0; jj <= j1; jj++) {
+        const xs = rows[jj - j0];
+        if (!xs) continue;
         xs.sort((p, q) => p - q);
         for (let q = 0; q + 1 < xs.length; q += 2)
           for (let ii = Math.max(i0, Math.ceil((xs[q] - x0) / RES)); ii <= Math.min(i1, Math.floor((xs[q + 1] - x0) / RES)); ii++) inside[jj * nx + ii] = 1;
@@ -259,7 +279,7 @@ export function buildDyke(map: MapData): Dyke {
         for (const n of roadCells.get(Math.floor(x / RC) * 4096 + Math.floor(z / RC)) ?? []) {
           const ax = sides[n], az = sides[n + 1], dx = sides[n + 2] - ax, dz = sides[n + 3] - az, l2 = dx * dx + dz * dz || 1;
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-          const e = Math.hypot(x - ax - dx * t, z - az - dz * t) - sides[n + 4];
+          const ex = x - ax - dx * t, ez = z - az - dz * t, e = Math.sqrt(ex * ex + ez * ez) - sides[n + 4];
           if (e < d) d = e;
         }
         if (inside[k]) continue;

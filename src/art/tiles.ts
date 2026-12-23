@@ -28,19 +28,46 @@ function splitGeometry(geo: THREE.BufferGeometry): THREE.BufferGeometry[] {
   }
   if (counts.length <= 1) return [geo];
   const out = counts.map(() => new THREE.BufferGeometry());
+  // With an index: per tile the corners it uses, each once (`from`), and the triangles between them.
+  const from: Uint32Array[] = [];
+  if (I) {
+    const start = new Uint32Array(counts.length + 1), order = new Uint32Array(triCount);
+    counts.forEach((c, g) => (start[g + 1] = start[g] + c));
+    const at = start.slice();
+    for (let t = 0; t < triCount; t++) order[at[tileOf[t]]++] = t;
+    const mine = new Uint32Array(pos.count), used = new Uint32Array(pos.count); // number in this tile, and which tile that was
+    const list = new Uint32Array(pos.count);
+    counts.forEach((c, g) => {
+      const idx = new Uint32Array(c * 3);
+      let n = 0, i = 0;
+      for (let o = start[g]; o < start[g + 1]; o++)
+        for (let k = 0; k < 3; k++) {
+          const v = I[order[o] * 3 + k];
+          if (used[v] !== g + 1) (used[v] = g + 1), (list[n] = v), (mine[v] = n++);
+          idx[i++] = mine[v];
+        }
+      out[g].setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(idx) : idx, 1));
+      from.push(list.slice(0, n));
+    });
+  }
   for (const name of Object.keys(geo.attributes)) {
     const src = geo.getAttribute(name) as THREE.BufferAttribute;
-    const n = src.itemSize, S = src.array as ArrayLike<number>;
-    const arrays = counts.map((c) => new (src.array.constructor as Float32ArrayConstructor)(c * 3 * n));
-    const at = new Uint32Array(counts.length);
-    for (let t = 0; t < triCount; t++) {
-      const g = tileOf[t], arr = arrays[g];
-      let o = at[g];
-      for (let k = 0; k < 3; k++) {
-        const i = (I ? I[t * 3 + k] : t * 3 + k) * n;
-        for (let c = 0; c < n; c++) arr[o++] = S[i + c];
+    const n = src.itemSize, S = src.array as Float32Array;
+    const arrays = counts.map((c, g) => new (src.array.constructor as Float32ArrayConstructor)((I ? from[g].length : c * 3) * n));
+    if (I)
+      arrays.forEach((arr, g) => {
+        const list = from[g];
+        for (let v = 0, o = 0; v < list.length; v++) for (let c = 0, i = list[v] * n; c < n; c++) arr[o++] = S[i++];
+      });
+    else {
+      // Neighbours mostly sit in the same tile: copy the whole row of them at once.
+      const at = new Uint32Array(counts.length);
+      for (let t = 0; t < triCount; ) {
+        const g = tileOf[t], first = t;
+        while (t < triCount && tileOf[t] === g) t++;
+        arrays[g].set(S.subarray(first * 3 * n, t * 3 * n), at[g]);
+        at[g] += (t - first) * 3 * n;
       }
-      at[g] = o;
     }
     arrays.forEach((arr, g) => out[g].setAttribute(name, new THREE.BufferAttribute(arr, n, src.normalized)));
   }
@@ -139,6 +166,7 @@ function splitInstanced(mesh: THREE.InstancedMesh): THREE.InstancedMesh[] {
       }
     });
     im.castShadow = mesh.castShadow;
+    im.customDepthMaterial = mesh.customDepthMaterial;
     im.receiveShadow = mesh.receiveShadow;
     im.renderOrder = mesh.renderOrder;
     im.computeBoundingSphere();

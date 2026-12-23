@@ -334,19 +334,18 @@ function pictures() {
   return [mainTex, stack(accent, THREE.RedFormat)];
 }
 
-/** One material for all walls. Attributes: wall (colour + style), acc (accent colour + seed), top (height of a flat roof edge, 0 = none). */
+/** One material for all walls. Attributes: wall (colour + style), acc (accent colour + seed), uvTop (place in the facade, height of a flat roof edge or 0). */
 export function facadeMaterial() {
   const mat = new THREE.MeshLambertMaterial();
-  mat.defines = { USE_UV: '' };
   mat.onBeforeCompile = (s) => {
     const [main, accent] = pictures();
     s.uniforms.cells = { value: main };
     s.uniforms.accents = { value: accent };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec4 wall, acc; attribute float top; varying vec3 vWall, vAcc; varying vec2 vCell, vUp; flat varying vec2 vKind;`)
+        attribute vec4 wall, acc; attribute vec3 uvTop; varying vec3 vWall, vAcc; varying vec2 vCell, vUp; flat varying vec2 vKind;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vWall = pow( wall.rgb, vec3( 2.2 ) ); vAcc = pow( acc.rgb, vec3( 2.2 ) ); vCell = uv; vUp = vec2( position.y, top );
+        vWall = pow( wall.rgb, vec3( 2.2 ) ); vAcc = pow( acc.rgb, vec3( 2.2 ) ); vCell = uvTop.xy; vUp = vec2( position.y, uvTop.z );
         vKind = floor( vec2( wall.a, acc.a ) * 255.0 + 0.5 );`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
