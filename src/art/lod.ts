@@ -23,3 +23,36 @@ export function shadowSwitch(roots: THREE.Object3D[]) {
 }
 
 export const distToViewer = (x: number, z: number) => Math.hypot(x - viewer.x, viewer.y, z - viewer.z);
+
+/** From the air the whole city is in view, with every bollard and basket in it. Leaves out what would be
+ *  only a few pixels big. Uses the drawing layers, so whoever hides and shows a thing isn't bothered. */
+export function specks(scene: THREE.Scene, camera: THREE.Camera) {
+  let out: THREE.Object3D[] = [], wait = 0;
+  const SMALL = 0.006; // size / distance: about 7 pixels on a laptop
+  const at = camera.position.clone();
+  const look = (o: THREE.Object3D) => {
+    if (!o.visible) return;
+    const m = o as THREE.Mesh;
+    if (m.isMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !(m as unknown as THREE.SkinnedMesh).isSkinnedMesh) {
+      const g = m.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const b = g.boundingSphere!, e = m.matrixWorld.elements;
+      if (b.radius < 6) {
+        const size = b.radius * Math.hypot(e[0], e[1], e[2]);
+        if (size < SMALL * at.copy(b.center).applyMatrix4(m.matrixWorld).distanceTo(camera.position)) {
+          m.layers.disable(0);
+          out.push(m);
+        }
+      }
+    }
+    for (const c of o.children) look(c);
+  };
+  return (dt: number, on: boolean) => {
+    if (!on && !out.length) return;
+    if (on && (wait -= dt) > 0) return;
+    wait = 0.6;
+    for (const m of out) m.layers.enable(0);
+    out = [];
+    if (on) look(scene);
+  };
+}

@@ -37,7 +37,7 @@ import { buildMapMeshes, bridgeSegments } from './art/mapMeshes';
 import { buildTrees, buildLamps, buildGreenery } from './art/sceneryMeshes';
 import { shadowMaterials } from './art/shadowMaterials';
 import { buildCarModel, loadCarAssets, disposeCarModel, type CarModel } from './art/carModels';
-import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW } from './art/lod';
+import { viewer, distToViewer, shadowSwitch, CAR_HIDE, CAR_SHADOW, specks } from './art/lod';
 import { beam } from './art/markers';
 import { bakeShadows, buildSky, installToneCurve, look, SUN_DIR } from './art/look';
 import { t, getLang, setLang, onLangChange, gradeName } from './i18n';
@@ -704,6 +704,7 @@ async function start() {
   });
   for (const [x, z, icon] of air.spots) minimap.addSpot(x, z, icon);
   warmUp(...air.warmUp());
+  const sieve = specks(scene, camera);
   /** Before a race or a chase: not on a bicycle. */
   const offBicycle = () => {
     house!.leave();
@@ -1541,6 +1542,7 @@ async function start() {
     camera.position.copy(camPos);
     viewer.x = p.x;
     viewer.y = air!.height;
+    sieve(dt, air!.height > 15);
     viewer.z = p.z;
     // Keep the camera out of bridges, tunnels and walls: below any ceiling over the car, and in
     // front of anything solid between the car and the camera (only static things count).

@@ -347,6 +347,7 @@ export function flying(d: Deps) {
 
   // --- Balloons ---
   const party = balloonMesh();
+  let hung = false;
   scene.add(party.mesh);
   function pop(f: Flight) {
     const y = f.y + 1.5;
@@ -674,7 +675,8 @@ export function flying(d: Deps) {
       // Only what matters now is drawn.
       const glide = me?.f.craft === 'glider' || (!me && !!w && w.y > TOWER.roof);
       warm.visible = glide;
-      if (me || party.mesh.visible) party.draw(time, progress.balloons);
+      if (me || !hung) party.draw(time, progress.balloons); // (from the street they hang still)
+      hung = true;
       for (const c of CRAFTS) {
         const on = me?.f.craft === c;
         courses[c].mesh.visible = on;
