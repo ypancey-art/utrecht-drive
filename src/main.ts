@@ -1604,6 +1604,8 @@ async function start() {
       p.quest = true;
     }, 300);
     if (qs.has('pies')) window.setTimeout(() => (foot!.getOut(), party!.start(null)), 300); // ?pies: a pie fight at once
+    if (qs.get('home')) window.setTimeout(() => (foot!.getOut(), house!.visit(Number(qs.get('home')) - 1)), 300); // ?home=1..16: inside that home
+    if (qs.get('shop')) window.setTimeout(() => (foot!.getOut(), house!.visit(Number(qs.get('shop')) - 1, true)), 300); // ?shop=1..3
     if (qs.get('garage')) {
       progress.owned = [...new Set([...progress.owned, qs.get('garage')!])];
       progress.carId = qs.get('garage')!;

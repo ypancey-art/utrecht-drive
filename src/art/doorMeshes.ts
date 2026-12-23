@@ -2,8 +2,8 @@
 // the street, plus the big fronts and tall signs of the shops. x runs along the wall, +z is outside.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Home } from '../game/homes';
 
-export const DOOR_COLORS = [0xff4f6d, 0x2f8fff, 0x22b573, 0xffb300, 0x9a5ae0, 0xff7a1f];
 const SHOP_LOOK = [{ main: 0x7a4fe0, second: 0xffd23b, icon: '🎩' }, { main: 0xff4f8f, second: 0x35d0c8, icon: '👕' }, { main: 0x1f9fe8, second: 0xffe14a, icon: '👟' }];
 export const shopIcon = (i: number) => SHOP_LOOK[i].icon;
 
@@ -79,10 +79,11 @@ function numberPlate(n: number) {
   return new THREE.Mesh(g, digits);
 }
 
-/** The floating "you can go in here" sign. */
-let badge: THREE.SpriteMaterial | null = null;
-function marker() {
-  badge ??= new THREE.SpriteMaterial({ map: canvas(128, 160, (g) => {
+/** The floating "you can go in here" sign, with a picture of what there is to do. One per home. */
+const badges = new Map<string, THREE.SpriteMaterial>();
+function marker(icon: string) {
+  let badge = badges.get(icon);
+  if (!badge) badges.set(icon, (badge = new THREE.SpriteMaterial({ map: canvas(128, 160, (g) => {
     g.lineWidth = 9;
     g.strokeStyle = '#1d2b52';
     g.fillStyle = '#ffd23b';
@@ -94,26 +95,24 @@ function marker() {
     g.stroke();
     g.fill();
     g.fillStyle = '#fff';
-    g.fillRect(38, 24, 52, 78);
-    g.fillStyle = '#e8453c';
-    g.fillRect(44, 30, 40, 72);
-    g.fillStyle = '#ffe9a8';
-    g.fillRect(51, 38, 26, 20);
-    g.fillStyle = '#ffd23b';
     g.beginPath();
-    g.arc(77, 70, 4.5, 0, 7);
+    g.arc(64, 64, 45, 0, 7);
     g.fill();
-  }), transparent: true, depthWrite: false });
+    g.font = '62px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(icon, 64, 69);
+  }), transparent: true, depthWrite: false })));
   const s = new THREE.Sprite(badge);
   s.scale.set(1.5, 1.88, 1);
   return s;
 }
 
 /** An ordinary front door with its marker; `mark` is bobbed and faded by the caller. */
-export function buildDoor(id: number): { group: THREE.Group; mark: THREE.Sprite; dispose: () => void } {
-  const door = new THREE.Mesh(doorGeometry(DOOR_COLORS[id % DOOR_COLORS.length]), mat);
+export function buildDoor(id: number, home: Home): { group: THREE.Group; mark: THREE.Sprite; dispose: () => void } {
+  const door = new THREE.Mesh(doorGeometry(home.door), mat);
   door.castShadow = false;
-  const plate = numberPlate(1 + (id * 7) % 148), mark = marker();
+  const plate = numberPlate(1 + (id * 7) % 148), mark = marker(home.icon);
   mark.position.set(0, 4.1, 0.3);
   return { group: new THREE.Group().add(door, plate, mark), mark, dispose: () => plate.geometry.dispose() };
 }

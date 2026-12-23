@@ -1,5 +1,6 @@
 import type { CarUpgrades } from './cars';
 import { SLOTS, garment, type Wear } from './wardrobe';
+import { HOMES } from './homes';
 import { characterById } from './characters';
 import { ANIMALS, EGGS, type AnimalId } from './eggs';
 
@@ -28,12 +29,15 @@ export interface Progress {
   clothes: string[]; // bought in the shops
   wear: Wear; // what you have on
   who: string; // the character you are
+  homes: string[]; // kinds of homes you have visited (ids in homes.ts)
+  homesPlayed: string[]; // and where you finished the game
+  homesPrize: boolean; // the reward for having seen them all
   doorTip: boolean; // you have been told about the doors that open
 }
 
 const KEY = 'utrecht-drive-progress';
 const KNOWN_CARS = ['compact', 'hatch', 'sedan', 'wagon', 'suv', 'offroad', 'pickup', 'minivan', 'coupe', 'sport', 'gt', 'rally', 'truck', 'limo', 'hyper', 'scooter', 'motorbike'];
-const fresh = (): Progress => ({ grade: null, who: 'noor', doorTip: false, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0], raceBest: [0, 0, 0, 0], spots: [], clothes: [], wear: { hat: null, outfit: null, shoes: null }, jobBest: [0, 0, 0, 0] });
+const fresh = (): Progress => ({ grade: null, who: 'noor', doorTip: false, homes: [], homesPlayed: [], homesPrize: false, coins: 0, carId: 'compact', owned: ['compact'], upgrades: {}, missionsDone: [], points: 0, topSpeed: 0, built: [], eggsFound: [], eggsHatched: 0, hatchMetres: 0, animals: {}, rider: null, skyBest: [0, 0, 0], raceBest: [0, 0, 0, 0], spots: [], clothes: [], wear: { hat: null, outfit: null, shoes: null }, jobBest: [0, 0, 0, 0] });
 
 /** Saved in this browser only (profiles come later). */
 export function loadProgress(): Progress {
@@ -75,11 +79,16 @@ export function clean(raw: unknown): Progress {
   const worn = (p.wear && typeof p.wear === 'object' ? p.wear : {}) as Record<string, unknown>;
   const wear: Wear = { hat: null, outfit: null, shoes: null };
   for (const slot of SLOTS) if (bought.includes(worn[slot] as string) && garment(worn[slot] as string)!.slot === slot) wear[slot] = worn[slot] as string;
+  const known = (v: unknown) => [...new Set(strings(v))].filter((id) => HOMES.some((o) => o.id === id));
+  const homes = known(p.homes);
   return {
     clothes: bought,
     wear,
     who: characterById(p.who).id,
     doorTip: p.doorTip === true,
+    homes,
+    homesPlayed: known(p.homesPlayed).filter((id) => homes.includes(id)),
+    homesPrize: p.homesPrize === true && homes.length === HOMES.length,
     jobBest: [0, 1, 2, 3].map((i) => num(Array.isArray(p.jobBest) ? p.jobBest[i] : 0)),
     raceBest: [0, 1, 2, 3].map((i) => Math.min(4, num(Array.isArray(p.raceBest) ? p.raceBest[i] : 0))),
     spots: [...new Set(strings(p.spots))].slice(0, 40),
