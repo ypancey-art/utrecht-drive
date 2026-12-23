@@ -114,7 +114,7 @@ export class Police {
     const p = player.body.translation();
     this.from ??= { x: p.x, z: p.z };
     // One police car per star, spawned out of sight on the road network.
-    while (this.units.length < this.wantedCars) this.spawn(p.x, p.z);
+    for (let n = this.units.length; n < this.wantedCars; n++) this.spawn(p.x, p.z);
 
     let seen = false;
     let close = false;
@@ -169,6 +169,7 @@ export class Police {
 
   private spawn(x: number, z: number) {
     const n = this.graph.randomNodeNear(x, z, 90, 180);
+    if (n < 0) return; // no street anywhere near: try again next frame
     const [sx, sz] = this.graph.pts[n];
     const nb = this.graph.edges[n][0] ?? n;
     const dir = [this.graph.pts[nb][0] - sx, this.graph.pts[nb][1] - sz];
