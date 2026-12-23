@@ -21,6 +21,7 @@ test('decorations stay off streets, paths, water, buildings and ramp run-ups', (
     assert.ok(scenery.grid.edgeDistance(o.x, o.z) > o.r, `${at} is on a street or path`);
     assert.ok(!water.contains(o.x, o.z), `${at} is in the water`);
     assert.ok(!inRunUp(map.ramps ?? [], o.x, o.z, o.r), `${at} is in the way of a ramp`);
+    if (o.name in DECOR_RADIUS) assert.ok(map.rails.every((r) => r.pts.every((p) => Math.hypot(p[0] - o.x, p[1] - o.z) > 16)), `${at} is buried in the railway dyke`);
     assert.ok(!map.buildings.some((b) => pointInPolygon(o.x, o.z, b.pts)), `${at} is inside a building`);
   }
 });

@@ -136,6 +136,7 @@ export function startScreen(current: Grade | null, who: { id: string; pick: (id:
         h('h3', {}, t('chooseGrade')), grades,
         first ? null : h('div', { class: 'row foot' }, button(t('menuBack'), () => done(current!), 'primary big esc')),
       );
+      document.querySelector('.row-people .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     };
     render();
   });

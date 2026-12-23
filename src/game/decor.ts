@@ -57,6 +57,15 @@ export function* decorSteps(map: MapData, grid: RoadGrid, trees: Tree[], water: 
       if (a[1] < 2) for (let d = 0; d <= 45; d += 5) keep(a[0] + ((a[0] - b[0]) / len) * d, a[2] + ((a[2] - b[2]) / len) * d, 5);
     }
   }
+  // The slopes of the railway dyke (things would be buried in them), and the hedges.
+  const along = (pts: Pt[], r: number, step: number) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+      for (let k = 0; k <= n; k++) keep(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, r);
+    }
+  };
+  for (const r of map.rails) along(r.pts, 17, 6);
+  for (const h of map.hedges ?? []) along(h.pts, 1, 1.5);
   yield;
   const play = placePlaygrounds(map);
   for (const i of play.items) keep(i.x, i.z, Math.hypot(i.half[0], i.half[2]) + 1.5);
