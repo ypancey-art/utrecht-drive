@@ -20,6 +20,8 @@ export interface TalkDeps {
   people: People;
   walkGraph: RoadGraph;
   water: { contains(x: number, z: number): boolean };
+  /** There is room for you to stand here. */
+  standable: (x: number, z: number) => boolean;
   progress: Progress;
   save: () => void;
   flow: (fn: () => Promise<void>) => void;
@@ -87,11 +89,13 @@ export function talking(d: TalkDeps) {
 
   const places: Places = {
     spot(x, z, min, max) {
-      for (let i = 0; i < 12; i++) {
+      // Somewhere you can stand, with a footpath all the way from here.
+      const here = d.walkGraph.nearest(x, z);
+      for (let i = 0; i < 24; i++) {
         const n = d.walkGraph.randomNodeNear(x, z, min, max);
-        if (n < 0) continue;
+        if (n < 0 || (here >= 0 && d.walkGraph.piece(n) !== d.walkGraph.piece(here))) continue;
         const p = d.walkGraph.pts[n], far = Math.hypot(p[0] - x, p[1] - z);
-        if (far >= min && far <= max && !d.water.contains(p[0], p[1])) return p;
+        if (far >= min && far <= max && !d.water.contains(p[0], p[1]) && d.standable(p[0], p[1])) return p;
       }
       return null;
     },

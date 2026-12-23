@@ -585,6 +585,7 @@ async function start() {
   // --- Talking to people and their favours (ui/talk.ts) ---
   talk = talking({
     scene, map, people, walkGraph, water, progress, save, flow,
+    standable: (x, z) => Walker.fits(world, x, 0, z),
     walker: () => foot!.walker,
     heroEmote: (name) => foot!.hero?.emote(name),
     free: () => !busy && !jobs!.active && police.stars === 0 && !runner.active && !racing(),
