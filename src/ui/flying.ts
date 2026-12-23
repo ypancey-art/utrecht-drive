@@ -156,7 +156,7 @@ export function flying(d: Deps) {
     p.model.shadow(true);
     p.model.update(0, 0);
     stopRings();
-    if (cat?.aboard) dropCat();
+    if (cat?.aboard && !stays) dropCat(); // (get out for a moment and the cat just waits)
     begin();
   }
 

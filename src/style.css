@@ -215,7 +215,7 @@ body.flying-heli .pad .trick { background: rgba(47, 111, 200, 0.8); }
 #fly-flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4; }
 #fly-flash.go { animation: flash 0.4s ease-out; }
 @keyframes flash { from { opacity: 0.9; } to { opacity: 0; } }
-@media (max-width: 600px) { .touch-device #pie-btn { bottom: 96px; width: 60px; height: 60px; font-size: 28px; } body.flying-heli .pad.right { flex-wrap: wrap; justify-content: flex-end; max-width: 140px; } body.touch-device.flying-heli #pie-btn { bottom: 164px; } }
+@media (max-width: 600px) { #polaroid { top: 230px; } .touch-device #pie-btn { bottom: 96px; width: 60px; height: 60px; font-size: 28px; } body.flying-heli .pad.right { flex-wrap: wrap; justify-content: flex-end; max-width: 140px; } body.touch-device.flying-heli #pie-btn { bottom: 164px; } }
 
 /* Room games */
 #game-bar { position: fixed; left: 50%; top: 118px; transform: translateX(-50%); z-index: 4; background: rgba(20, 24, 32, 0.8); color: #fff; border-radius: 10px; padding: 8px 14px; font-weight: 800; white-space: nowrap; cursor: pointer; }

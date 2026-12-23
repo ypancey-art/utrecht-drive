@@ -1536,7 +1536,7 @@ async function start() {
     camFwd.lerp(fwd, 1 - Math.exp(-dt * 5));
     if (camFwd.lengthSq() < 1e-4) camFwd.copy(fwd);
     camFwd.normalize();
-    const far = view === 1 ? 1.6 : 1, up = air!.active ? (craft?.craft === 'glider' && craft.grounded ? 1 : craft ? 2 : 1.6) : 0, bonnet = view === 2 && (!walker || (!!craft && !craft.trick)) && !skyRace.racing && !car.fallen, way = lookBack ? -1 : 1;
+    const far = view === 1 ? 1.6 : 1, up = air!.active ? (craft?.craft === 'glider' && craft.grounded ? 1 : craft ? (camera.aspect < 1 ? 2.8 : 2) : 1.6) : 0, bonnet = view === 2 && (!walker || (!!craft && !craft.trick)) && !skyRace.racing && !car.fallen, way = lookBack ? -1 : 1;
     const camY = p.y + (up ? 1.6 + up * 1.4 : walker ? 2.6 : 4) * far;
     camPos.set(p.x, firstFrame ? camY : camPos.y + (camY - camPos.y) * (1 - Math.exp(-dt * 6)), p.z).addScaledVector(camFwd, way * far * (up ? -5.5 - up * 3.6 : walker ? -6 - Math.min(1.6, walker.speed * 0.13) : -9));
     camera.position.copy(camPos);

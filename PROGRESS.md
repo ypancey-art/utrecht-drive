@@ -85,7 +85,7 @@ Measured on 2026-12-23, before → after (built as published but with the test p
 - `src/game/flyPlaces.ts` = every place: runway (-590,422), helipads (100,70), (-252,-324), (612,-144), the highest building (60 m, at -493,505) with lift and ladder, warm air, ring courses, balloons, photo spots, pie targets, cat roofs. Runway, pads and targets are painted into the ground (`paintFlyPlaces`), so they cost no draw calls. Decorations stay away through `KEEP_CLEAR`
 - `src/ui/flying.ts` = boarding, lift, ladder, crash, activities. While flying the walker is moved along by an `onFoot` script, so "one thing at a time", missions, police and rooms see someone on foot. An aircraft left behind goes home by itself
 - Eggs: nothing is picked up in the air; walkers' eggs only after 25 m on foot since you got out; the 4 eggs above ramps never on foot
-- High up (`viewer.y`, `air.height`): small things hide sooner, people are cleared above 45 m, shadows stand still above 70 m, no new parked cars above 12 m
+- High up (`viewer.y`, `air.height`): `specks` in `lod.ts` leaves out what would be under about 7 pixels (557 → 386 draw calls at 190 m, 13.5 → 9.7 ms processor time per frame, about the same as driving), small things hide sooner, people are cleared above 45 m, shadows stand still above 70 m, no new parked cars above 12 m
 - On foot: falling more than 7 m opens a parachute (`walker.chute`); on every roof above 5 m the button offers one
 - Rooms: `info.fly` 1 to 4 (plane, helicopter, glider, parachute) next to `foot: true`, speed in the pose is negative. Older versions ignore `fly` and show a person hanging in the air
 - Saved: `flyBest`, `balloons`, `photos`, `cats`. Tests: `tests/flying.test.ts`, `flyPlaces.test.ts` (pilot in `tests/fly.ts`)

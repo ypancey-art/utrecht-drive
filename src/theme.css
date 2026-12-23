@@ -50,8 +50,8 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 4px s
 .key { display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; border: 3px solid var(--ink); border-radius: 11px; background: linear-gradient(#fff 60%, #e6ecfa); box-shadow: 0 4px 0 var(--ink); font: 900 18px var(--round); color: var(--ink); }
 .key.wide { font-size: 16px; padding: 0 12px; }
 .key.small { position: absolute; top: 8px; right: 8px; min-width: 28px; height: 28px; font-size: 16px; padding: 0 6px; border-width: 2px; border-radius: 8px; box-shadow: 0 2px 0 var(--ink); }
-.card:has(.key-groups) { width: min(1120px, 100%); }
-.key-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+.card:has(.key-groups) { width: min(1340px, 100%); }
+.key-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(268px, 1fr)); gap: 14px; }
 .key-group { border: 3px solid var(--ink); border-radius: 20px; padding: 4px 12px 12px; }
 .key-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
 .key-icon { font-size: 24px; width: 30px; text-align: center; }
