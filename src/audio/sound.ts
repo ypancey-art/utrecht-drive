@@ -188,6 +188,26 @@ class Sound {
     this.burst(0.6, 0.25, 'lowpass', 600, 80, 0.15);
   }
 
+  /** A bicycle bell: tring tring. */
+  bell() {
+    for (const [at, f] of [[0, 2093], [0.14, 2093]]) {
+      this.tone(f, 0.35, 0.16, 'sine', at);
+      this.tone(f * 1.5, 0.2, 0.08, 'sine', at);
+    }
+  }
+
+  /** Whipped cream landing. */
+  splat() {
+    this.burst(0.18, 0.5, 'lowpass', 1400, 120);
+    this.tone(180, 0.12, 0.2, 'sine', 0.02);
+  }
+
+  /** A trampoline or a swing. */
+  boing(high = 1) {
+    this.tone(220 * high, 0.12, 0.2, 'triangle');
+    this.tone(440 * high, 0.2, 0.2, 'triangle', 0.07);
+  }
+
   coin() {
     this.tone(988, 0.12, 0.2, 'square');
     this.tone(1319, 0.35, 0.2, 'square', 0.08);

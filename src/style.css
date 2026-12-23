@@ -163,3 +163,43 @@ body.on-foot #hint { display: none; }
   .pad button { width: 62px; height: 62px; font-size: 24px; }
   .pad .trick { width: 52px; height: 52px; font-size: 22px; }
 }
+
+/* Talking to people */
+#talk { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 5; width: min(520px, calc(100vw - 16px)); background: #f7f5f0; color: #1d2330; border-radius: 16px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+#talk.hidden, #favour-stop.hidden { display: none; }
+#talk .says { white-space: pre-line; font-weight: 700; margin-bottom: 8px; line-height: 1.35; }
+#talk .row { display: flex; flex-wrap: wrap; gap: 6px; }
+#talk button { border: 0; border-radius: 10px; padding: 8px 12px; font-size: 15px; font-weight: 600; background: #e3e0d8; color: #1d2330; cursor: pointer; }
+@media (max-width: 600px) { #talk { top: 148px; } }
+body.indoors #talk { top: auto; bottom: 110px; }
+#favour-stop { position: fixed; right: 12px; top: 112px; z-index: 4; border: 0; border-radius: 10px; padding: 8px 12px; font-weight: 700; background: rgba(20, 24, 32, 0.75); color: #fff; cursor: pointer; }
+@media (max-width: 600px) { #favour-stop { top: 190px; left: 8px; right: auto; } }
+
+/* Pie fight */
+#cream { position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0; background: radial-gradient(ellipse at center, transparent 52%, rgba(255, 248, 235, 0.95) 80%); }
+#throw-btn { position: fixed; right: 12px; bottom: 120px; z-index: 4; border: 0; border-radius: 999px; padding: 14px 18px; font-size: 16px; font-weight: 800; background: #ff5d8f; color: #fff; cursor: pointer; touch-action: none; }
+.touch-device #throw-btn { bottom: 190px; }
+#pie-stop { position: fixed; right: 12px; top: 112px; z-index: 4; border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 800; background: rgba(20, 24, 32, 0.75); color: #fff; cursor: pointer; }
+#throw-btn.hidden, #pie-stop.hidden { display: none; }
+@media (max-width: 600px) { #pie-stop { top: 190px; } }
+
+/* Indoors and shops */
+#fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 8; transition: opacity 0.2s; }
+#fade.on { opacity: 1; }
+#use-btn { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 4; border: 0; border-radius: 999px; padding: 10px 18px; font-size: 16px; font-weight: 800; background: #2f6f8f; color: #fff; cursor: pointer; }
+.touch-device #use-btn { bottom: 118px; }
+#use-btn.hidden, #shop.hidden { display: none; }
+#shop { position: fixed; right: 8px; top: 60px; z-index: 6; width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 220px); overflow-y: auto; background: #f7f5f0; color: #1d2330; border-radius: 14px; padding: 10px; }
+#shop .row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+#shop button { border: 0; border-radius: 9px; padding: 7px 10px; font-size: 14px; font-weight: 600; background: #e3e0d8; color: #1d2330; cursor: pointer; }
+#shop button.primary { background: #2f6f8f; color: #fff; }
+#shop button:disabled { opacity: 0.45; }
+@media (max-width: 600px) { #shop { top: auto; bottom: 108px; max-height: 29vh; } }
+body.shopping #use-btn { display: none; }
+body.indoors #hud .col, body.indoors #street, body.indoors #mission, body.indoors #arrow, body.indoors #minimap, body.indoors #hint, body.indoors #foot-btn, body.indoors #throw-btn, body.indoors #pie-stop, body.indoors #favour-stop, body.indoors #players, body.indoors [data-key='handbrake'] { display: none !important; }
+
+/* Room games */
+#game-bar { position: fixed; left: 50%; top: 118px; transform: translateX(-50%); z-index: 4; background: rgba(20, 24, 32, 0.8); color: #fff; border-radius: 10px; padding: 8px 14px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+#cover { position: fixed; inset: 0; z-index: 3; background: #1d2330; color: #fff; display: grid; place-items: center; font-size: 96px; font-weight: 900; }
+#game-bar.hidden, #cover.hidden { display: none; }
+@media (max-width: 600px) { #game-bar { top: 190px; font-size: 13px; } }

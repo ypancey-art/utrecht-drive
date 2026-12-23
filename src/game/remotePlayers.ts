@@ -5,6 +5,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { buildCarModel, disposeCarModel, type CarModel } from '../art/carModels';
 import { carById } from './cars';
 import { makeHero } from '../art/peopleMeshes';
+import { clothes } from '../art/wardrobeMeshes';
+import { wearFrom } from './wardrobe';
 import type { PlayerInfo, Pose } from '../net/room';
 
 const DELAY = 160; // ms behind the newest pose
@@ -40,6 +42,13 @@ const _v = new THREE.Vector3(), _e = new THREE.Euler(), Z = new THREE.Vector3(0,
 
 export class RemotePlayers {
   private list = new Map<string, Remote>();
+  /** Players who are hiding from you: no figure, name or map dot. */
+  hidden = new Set<string>();
+  /** A walking player's feet. */
+  where(id: string) {
+    const r = this.list.get(id);
+    return r?.visible && r.info.foot ? { x: r.x, y: r.model.body.position.y - 0.6, z: r.z } : null;
+  }
   constructor(private scene: THREE.Scene, private world: RAPIER.World) {}
 
   get size() {
@@ -48,7 +57,7 @@ export class RemotePlayers {
 
   add(info: PlayerInfo) {
     this.remove(info.id);
-    const spec = carById(info.car);
+    const spec = carById(info.bike ? 'bicycle' : info.car);
     const model = buildCarModel(spec, info.paint);
     const d = spec.dims!;
     const tag = nameTag(info.name, playerColor(info.id));
@@ -56,9 +65,11 @@ export class RemotePlayers {
     model.body.add(tag);
     model.body.visible = false;
     for (const w of model.wheels) w.visible = false;
+    model.dress?.(wearFrom(info.wear));
     this.scene.add(model.body, ...model.wheels);
     const hero = info.foot ? makeHero(this.scene) : null;
     if (hero) {
+      hero.dress(clothes(wearFrom(info.wear)));
       tag.position.y = 2.3;
       hero.root.add(tag);
       hero.root.visible = false;
@@ -105,7 +116,7 @@ export class RemotePlayers {
 
   /** Positions for the minimap: [x, z, colour, name]. */
   dots(): [number, number, string, string][] {
-    return [...this.list.values()].filter((r) => r.visible).map((r) => [r.x, r.z, playerColor(r.info.id), r.info.name]);
+    return [...this.list.values()].filter((r) => r.visible && !this.hidden.has(r.info.id)).map((r) => [r.x, r.z, playerColor(r.info.id), r.info.name]);
   }
 
   nameOf(id: string) {
@@ -156,7 +167,7 @@ export class RemotePlayers {
       const driving = ok && !r.hero;
       r.model.body.visible = driving;
       for (const w of r.model.wheels) w.visible = driving;
-      if (r.hero) r.hero.root.visible = ok;
+      if (r.hero) r.hero.root.visible = ok && !this.hidden.has(r.info.id);
       if (!ok) continue;
       if (r.hero) {
         const p = r.model.body.position, q = r.model.body.quaternion;
@@ -165,7 +176,7 @@ export class RemotePlayers {
         continue;
       }
       const last = r.snaps[r.snaps.length - 1].pose;
-      const spec = carById(r.info.car), d = spec.dims!;
+      const spec = carById(r.info.bike ? 'bicycle' : r.info.car), d = spec.dims!;
       r.spin += (last[7] * dt) / d.wheelR;
       const q = r.model.body.quaternion, pos = r.model.body.position;
       const wx = d.wheelbase / 2, wz = d.track || d.width / 2 - 0.2;

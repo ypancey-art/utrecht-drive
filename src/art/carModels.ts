@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { CarDims, CarSpec } from '../game/cars';
 import { groundOffset } from '../game/car';
 import { buildBikeModel } from './bikeModel';
+import type { Wear } from '../game/wardrobe';
 
 // Cars come from "Generic passenger car pack" by Comrade1280 (CC BY 4.0), one GLB with
 // ten cars standing in a circle. Each car is taken out, straightened to face +x and scaled.
@@ -14,6 +15,8 @@ export interface CarModel {
   /** How far the visual wheels sit outside the physics wheel position (m). */
   mount?: THREE.Object3D; // where the egg or animal rides (bikes; cars: the roof)
   animate?(speed: number, steer: number): void; // bikes: lean, steer and turn the wheels
+  seated?(on: boolean): void; // bikes: with or without a rider
+  dress?(wear: Wear): void; // bikes: the clothes you can see on the rider
   wheelOutset: number;
   setPaint: (color: number) => void;
   setOpacity: (v: number) => void;

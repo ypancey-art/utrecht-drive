@@ -106,7 +106,7 @@ export function openGarage(p: Progress, grade: Progress['grade'], onChange: () =
       const owned = p.owned.includes(spec.id);
       const u = upgradesFor(p, spec.id);
       coins.textContent = `🪙 ${p.coins}`;
-      tabs.replaceChildren(...CARS.map((c) => button(c.premium ? `★ ${c.name}` : c.bike ? `🏍️ ${t(`bike_${c.bike}`)}` : c.name, () => {
+      tabs.replaceChildren(...CARS.map((c) => button(c.premium ? `★ ${c.name}` : c.bike ? `🏍️ ${t(`bike_${c.bike as 'sport'}`)}` : c.name, () => {
         viewing = c.id;
         render();
       }, c.id === viewing ? 'primary' : '')));
