@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Utrecht Drive</title>
+    <link rel="icon" href="data:," />
+    <!-- The map and the cars: start fetching them together with the code. -->
+    <link rel="preload" href="/data/overvecht.json" as="fetch" crossorigin />
+    <link rel="preload" href="/data/buildings3d.bin" as="fetch" crossorigin />
+    <link rel="preload" href="/models/cars/car-pack.glb" as="fetch" crossorigin />
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/theme.css" />
   </head>
